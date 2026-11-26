@@ -9,6 +9,7 @@ import {
   validateStaffInput,
   validateWorkingHoursInput,
 } from "../src/lib/validation.js";
+import { canTransitionReservationStatus } from "../src/lib/reservation-status.js";
 
 test("validates registration roles, email, and owner salon details", () => {
   const invalidRegistration = validateRegistrationInput({
@@ -114,4 +115,20 @@ test("validates reservation history filters and defaults to ascending order", ()
   assert.equal(validateReservationListQuery({ status: "confirmed" }).valid, false);
   assert.equal(validateReservationListQuery({ sort: "latest" }).valid, false);
   assert.equal(validateReservationListQuery({ sort: ["asc", "desc"] }).valid, false);
+});
+
+test("allows only valid reservation status transitions", () => {
+  assert.equal(canTransitionReservationStatus("PENDING", "CONFIRMED"), true);
+  assert.equal(canTransitionReservationStatus("PENDING", "CANCELLED"), true);
+  assert.equal(canTransitionReservationStatus("CONFIRMED", "COMPLETED"), true);
+  assert.equal(canTransitionReservationStatus("CONFIRMED", "CANCELLED"), true);
+  assert.equal(canTransitionReservationStatus("PENDING", "COMPLETED"), false);
+  assert.equal(canTransitionReservationStatus("CONFIRMED", "PENDING"), false);
+  assert.equal(canTransitionReservationStatus("CANCELLED", "PENDING"), false);
+  assert.equal(canTransitionReservationStatus("CANCELLED", "CONFIRMED"), false);
+  assert.equal(canTransitionReservationStatus("CANCELLED", "CANCELLED"), false);
+  assert.equal(canTransitionReservationStatus("COMPLETED", "PENDING"), false);
+  assert.equal(canTransitionReservationStatus("COMPLETED", "CONFIRMED"), false);
+  assert.equal(canTransitionReservationStatus("COMPLETED", "CANCELLED"), false);
+  assert.equal(canTransitionReservationStatus("COMPLETED", "COMPLETED"), false);
 });

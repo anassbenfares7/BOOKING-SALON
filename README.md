@@ -51,6 +51,8 @@ Client, owner, and staff reservation lists accept an optional `status` (`PENDING
 
 Clients can cancel their own future `PENDING` or `CONFIRMED` reservations. Owners and assigned staff can cancel pending or confirmed reservations in their scope. Cancellation changes the status to `CANCELLED` and keeps the reservation in history. Owners and assigned staff can confirm pending reservations and complete confirmed reservations.
 
+Reservation status transitions are limited to `PENDING` to `CONFIRMED` or `CANCELLED`, and `CONFIRMED` to `COMPLETED` or `CANCELLED`. `COMPLETED` and `CANCELLED` reservations are terminal.
+
 ## Getting Started
 
 ### 1. Install dependencies

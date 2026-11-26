@@ -5,6 +5,7 @@ import { requireAuth } from "../middleware/auth.middleware.js";
 import { requireRole } from "../middleware/role.middleware.js";
 import { sendValidationError } from "../lib/http.js";
 import { ApiError } from "../middleware/error.middleware.js";
+import { canTransitionReservationStatus } from "../lib/reservation-status.js";
 import {
   isUuid,
   parseDateOnly,
@@ -202,35 +203,6 @@ router.get("/staff/reservations", requireAuth, requireRole("STAFF"), async (req,
   return respondWithManagedReservations(req, res, { staffId: req.userId });
 });
 
-async function findManagedReservation(
-  id: string,
-  userId: string,
-  userRole: string,
-  salonId: string | null
-) {
-  const reservation = await prisma.reservation.findUnique({
-    where: { id },
-    select: {
-      id: true,
-      staffId: true,
-      status: true,
-      date: true,
-      startTime: true,
-      clientId: true,
-      service: { select: { salonId: true } },
-    },
-  });
-  if (!reservation) return null;
-
-  if (userRole === "OWNER" && salonId && reservation.service.salonId === salonId) {
-    return reservation;
-  }
-  if (userRole === "STAFF" && reservation.staffId === userId) {
-    return reservation;
-  }
-  return null;
-}
-
 function getManagerScope(
   userId: string,
   userRole: string,
@@ -242,27 +214,36 @@ function getManagerScope(
   return { staffId: userId };
 }
 
-async function updateManagedReservationStatus(
+async function transitionReservationStatus(
   id: string,
-  userId: string,
-  userRole: string,
-  salonId: string | null,
-  currentStatus: "PENDING" | "CONFIRMED",
-  nextStatus: "CONFIRMED" | "COMPLETED"
+  nextStatus: "CONFIRMED" | "COMPLETED" | "CANCELLED",
+  scope: Prisma.ReservationWhereInput
 ) {
-  const reservation = await findManagedReservation(id, userId, userRole, salonId);
+  const where = { id, ...scope };
+  const reservation = await prisma.reservation.findFirst({
+    where,
+    select: { status: true },
+  });
   if (!reservation) {
     throw new ApiError(404, "Reservation not found");
   }
-  if (reservation.status !== currentStatus) {
-    throw new ApiError(409, `Only ${currentStatus} reservations can be changed to ${nextStatus}`);
+  if (!canTransitionReservationStatus(reservation.status, nextStatus)) {
+    if (nextStatus === "CANCELLED" && reservation.status === "CANCELLED") {
+      throw new ApiError(409, "Reservation is already cancelled");
+    }
+    if (nextStatus === "CANCELLED" && reservation.status === "COMPLETED") {
+      throw new ApiError(409, "Completed reservations cannot be cancelled");
+    }
+    throw new ApiError(
+      409,
+      `Reservation cannot transition from ${reservation.status} to ${nextStatus}`
+    );
   }
 
   const result = await prisma.reservation.updateMany({
     where: {
-      id,
-      status: currentStatus,
-      ...getManagerScope(userId, userRole, salonId),
+      ...where,
+      status: reservation.status,
     },
     data: { status: nextStatus },
   });
@@ -279,13 +260,10 @@ router.patch("/reservations/:id/confirm", requireAuth, requireRole("OWNER", "STA
     return res.status(401).json({ error: "Not authenticated" });
   }
 
-  const reservation = await updateManagedReservationStatus(
+  const reservation = await transitionReservationStatus(
     id,
-    req.userId,
-    req.userRole,
-    req.salonId ?? null,
-    "PENDING",
-    "CONFIRMED"
+    "CONFIRMED",
+    getManagerScope(req.userId, req.userRole, req.salonId ?? null)
   );
   return res.json({ message: "Reservation confirmed", reservation });
 });
@@ -297,13 +275,10 @@ router.patch("/reservations/:id/complete", requireAuth, requireRole("OWNER", "ST
     return res.status(401).json({ error: "Not authenticated" });
   }
 
-  const reservation = await updateManagedReservationStatus(
+  const reservation = await transitionReservationStatus(
     id,
-    req.userId,
-    req.userRole,
-    req.salonId ?? null,
-    "CONFIRMED",
-    "COMPLETED"
+    "COMPLETED",
+    getManagerScope(req.userId, req.userRole, req.salonId ?? null)
   );
   return res.json({ message: "Reservation completed", reservation });
 });
@@ -339,35 +314,26 @@ router.patch("/reservations/:id/cancel", requireAuth, async (req, res) => {
     return res.status(404).json({ error: "Reservation not found" });
   }
 
-  if (reservation.status === "CANCELLED") {
-    throw new ApiError(409, "Reservation is already cancelled");
-  }
-  if (reservation.status === "COMPLETED") {
-    throw new ApiError(409, "Completed reservations cannot be cancelled");
-  }
-
   const appointmentDate = reservation.date.toISOString().slice(0, 10);
   if (isClient && new Date(`${appointmentDate}T${reservation.startTime}:00`) <= new Date()) {
     throw new ApiError(400, "Past reservations cannot be cancelled");
   }
 
-  const result = await prisma.reservation.updateMany({
-    where: {
-      id,
-      ...(isClient ? { clientId: req.userId } : {}),
-      ...(isAssignedStaff ? { staffId: req.userId } : {}),
-      ...(isOwner && req.salonId ? { service: { is: { salonId: req.salonId } } } : {}),
-      status: { in: ["PENDING", "CONFIRMED"] },
-    },
-    data: { status: "CANCELLED" },
-  });
-  if (result.count !== 1) {
-    throw new ApiError(409, "Reservation is no longer cancellable");
+  let scope: Prisma.ReservationWhereInput;
+  if (isClient) {
+    scope = { clientId: req.userId };
+  } else if (isAssignedStaff) {
+    scope = { staffId: req.userId };
+  } else if (isOwner && req.salonId) {
+    scope = { service: { is: { salonId: req.salonId } } };
+  } else {
+    return res.status(404).json({ error: "Reservation not found" });
   }
+  const cancelledReservation = await transitionReservationStatus(id, "CANCELLED", scope);
 
-  res.json({
+  return res.json({
     message: "Reservation cancelled",
-    reservation: { id, status: "CANCELLED" },
+    reservation: cancelledReservation,
   });
 });
 

@@ -22,6 +22,12 @@ export type StaffInput = {
   password: string;
 };
 
+export type StaffUpdateInput = {
+  name?: string;
+  email?: string;
+  isActive?: boolean;
+};
+
 export type CreateServiceInput = {
   name: string;
   description: string;
@@ -171,6 +177,37 @@ export function validateStaffInput(input: unknown): ValidationResult<StaffInput>
   if (issues.length > 0) return invalid(issues);
 
   return valid({ name, email, password });
+}
+
+export function validateStaffUpdateInput(input: unknown): ValidationResult<StaffUpdateInput> {
+  if (!isJsonObject(input)) return invalid(["Request body must be a JSON object"]);
+
+  const issues: string[] = [];
+  const value: StaffUpdateInput = {};
+  const hasName = Object.prototype.hasOwnProperty.call(input, "name");
+  const hasEmail = Object.prototype.hasOwnProperty.call(input, "email");
+  const hasIsActive = Object.prototype.hasOwnProperty.call(input, "isActive");
+
+  if (!hasName && !hasEmail && !hasIsActive) {
+    issues.push("At least one staff field must be provided");
+  }
+  if (hasName) {
+    if (!isNonEmptyString(input.name)) issues.push("name must be a non-empty string");
+    else value.name = input.name.trim();
+  }
+  if (hasEmail) {
+    if (!isNonEmptyString(input.email) || !isEmail(input.email.trim())) {
+      issues.push("email must be a valid email address");
+    } else {
+      value.email = input.email.trim();
+    }
+  }
+  if (hasIsActive) {
+    if (typeof input.isActive !== "boolean") issues.push("isActive must be a boolean");
+    else value.isActive = input.isActive;
+  }
+
+  return issues.length > 0 ? invalid(issues) : valid(value);
 }
 
 export function validateServiceInput(input: unknown): ValidationResult<CreateServiceInput>;

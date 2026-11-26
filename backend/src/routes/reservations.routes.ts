@@ -46,14 +46,19 @@ const managedReservationSelect = {
 
 async function getBookingContext(staffId: string, serviceId: string, bookingDate: Date) {
   const [staff, service, hours] = await Promise.all([
-    prisma.user.findUnique({ where: { id: staffId }, select: { role: true, salonId: true } }),
+    prisma.user.findUnique({
+      where: { id: staffId },
+      select: { role: true, salonId: true, isActive: true },
+    }),
     prisma.service.findUnique({ where: { id: serviceId } }),
     prisma.workingHours.findUnique({
       where: { staffId_dayOfWeek: { staffId, dayOfWeek: bookingDate.getUTCDay() } },
     }),
   ]);
 
-  if (!staff || staff.role !== "STAFF") throw new ApiError(404, "Staff member not found");
+  if (!staff || staff.role !== "STAFF" || !staff.isActive) {
+    throw new ApiError(404, "Staff member not found");
+  }
   if (!service) throw new ApiError(404, "Service not found");
   if (service.salonId !== staff.salonId) {
     throw new ApiError(400, "This service is not offered by this staff member's salon");

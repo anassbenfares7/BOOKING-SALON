@@ -37,6 +37,7 @@ model User {
   email              String         @unique
   passwordHash       String
   role               Role
+  isActive           Boolean        @default(true)
   salonId            String?
   salon              Salon?         @relation("SalonStaff", fields: [salonId], references: [id])
   ownedSalon         Salon?         @relation("SalonOwner")

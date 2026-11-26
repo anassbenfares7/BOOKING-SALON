@@ -13,6 +13,14 @@ router.get("/working-hours/:staffId", async (req, res) => {
     return sendValidationError(res, ["staffId must be a valid UUID"]);
   }
 
+  const staff = await prisma.user.findFirst({
+    where: { id: staffId, role: "STAFF", isActive: true },
+    select: { id: true },
+  });
+  if (!staff) {
+    return res.status(404).json({ error: "Staff member not found" });
+  }
+
   const hours = await prisma.workingHours.findMany({ where: { staffId } });
   res.json(hours);
 });

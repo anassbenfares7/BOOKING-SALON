@@ -7,6 +7,7 @@ import {
   validateReservationListQuery,
   validateServiceInput,
   validateStaffInput,
+  validateStaffUpdateInput,
   validateWorkingHoursInput,
 } from "../src/lib/validation.js";
 import { canTransitionReservationStatus } from "../src/lib/reservation-status.js";
@@ -55,6 +56,21 @@ test("requires valid credentials for login and staff creation", () => {
     validateStaffInput({ name: "Staff", email: "staff@example.test", password: "secret" }).valid,
     true
   );
+});
+
+test("validates partial staff profile and activation updates", () => {
+  assert.deepEqual(validateStaffUpdateInput({ name: "  Stylist  ", isActive: false }), {
+    valid: true,
+    value: { name: "Stylist", isActive: false },
+  });
+  assert.deepEqual(validateStaffUpdateInput({ email: "  stylist@example.test  " }), {
+    valid: true,
+    value: { email: "stylist@example.test" },
+  });
+  assert.equal(validateStaffUpdateInput({}).valid, false);
+  assert.equal(validateStaffUpdateInput({ name: " " }).valid, false);
+  assert.equal(validateStaffUpdateInput({ email: "invalid" }).valid, false);
+  assert.equal(validateStaffUpdateInput({ isActive: "false" }).valid, false);
 });
 
 test("validates service duration and finite non-negative prices", () => {

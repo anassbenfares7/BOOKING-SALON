@@ -32,7 +32,11 @@ Full schema: [`backend/prisma/schema.prisma`](backend/prisma/schema.prisma)
 |  `POST`  | `/auth/register`          |     Public    |
 |  `POST`  | `/auth/login`             |     Public    |
 |   `GET`  | `/auth/me`                | Authenticated |
+|   `GET`  | `/staff`                  |     Owner     |
 |  `POST`  | `/staff`                  |     Owner     |
+|   `GET`  | `/staff/:id`              |     Owner     |
+| `PATCH`  | `/staff/:id`              |     Owner     |
+| `DELETE` | `/staff/:id`              |     Owner     |
 |   `GET`  | `/services/:salonId`      |     Public    |
 |  `POST`  | `/owner/services/`        |     Owner     |
 |   `PUT`  | `/owner/services/:id`     |     Owner     |
@@ -54,6 +58,8 @@ Clients can cancel their own future `PENDING` or `CONFIRMED` reservations. Owner
 Reservation status transitions are limited to `PENDING` to `CONFIRMED` or `CANCELLED`, and `CONFIRMED` to `COMPLETED` or `CANCELLED`. `COMPLETED` and `CANCELLED` reservations are terminal.
 
 The availability and reservation APIs interpret `date` as a UTC calendar date and `startTime` as UTC `HH:mm`. Reservation start times must match the 15-minute slots returned by availability.
+
+Owners can list and inspect staff in their salon, update a staff member's name/email or `isActive` state, and deactivate staff with `DELETE /staff/:id`. Deactivation preserves reservation history, prevents the account from logging in or booking new appointments, and can be reversed by setting `isActive` to `true` with `PATCH /staff/:id`.
 
 ## Getting Started
 

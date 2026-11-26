@@ -42,7 +42,9 @@ Full schema: [`backend/prisma/schema.prisma`](backend/prisma/schema.prisma)
 |   `PUT`  | `/owner/services/:id`     |     Owner     |
 | `DELETE` | `/owner/services/:id`     |     Owner     |
 |   `GET`  | `/working-hours/:staffId` |     Public    |
+|   `GET`  | `/staff/working-hours`    |     Staff     |
 |   `PUT`  | `/staff/working-hours`    |     Staff     |
+|   `PUT`  | `/staff/working-hours/week` |   Staff     |
 |   `GET`  | `/reservations`             |     Client    |
 |   `GET`  | `/owner/reservations`       |     Owner     |
 |   `GET`  | `/staff/reservations`       |     Staff     |
@@ -60,6 +62,8 @@ Reservation status transitions are limited to `PENDING` to `CONFIRMED` or `CANCE
 The availability and reservation APIs interpret `date` as a UTC calendar date and `startTime` as UTC `HH:mm`. Reservation start times must match the 15-minute slots returned by availability.
 
 Owners can list and inspect staff in their salon, update a staff member's name/email or `isActive` state, and deactivate staff with `DELETE /staff/:id`. Deactivation preserves reservation history, prevents the account from logging in or booking new appointments, and can be reversed by setting `isActive` to `true` with `PATCH /staff/:id`.
+
+Staff can retrieve their own weekly schedule with `GET /staff/working-hours`. The existing `PUT /staff/working-hours` updates one day; `PUT /staff/working-hours/week` replaces the complete schedule using a `{ "workingHours": [...] }` body. Sending an empty array clears the schedule.
 
 ## Getting Started
 

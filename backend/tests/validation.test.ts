@@ -8,6 +8,7 @@ import {
   validateServiceInput,
   validateStaffInput,
   validateStaffUpdateInput,
+  validateWeeklyWorkingHoursInput,
   validateWorkingHoursInput,
 } from "../src/lib/validation.js";
 import { canTransitionReservationStatus } from "../src/lib/reservation-status.js";
@@ -103,6 +104,40 @@ test("validates working-hour day and time boundaries", () => {
   assert.equal(
     validateWorkingHoursInput({ dayOfWeek: 1, startTime: "09:00", endTime: "17:00" }).valid,
     true
+  );
+});
+
+test("validates complete weekly working-hour schedules", () => {
+  const schedule = [
+    { dayOfWeek: 1, startTime: "09:00", endTime: "17:00" },
+    { dayOfWeek: 3, startTime: "10:00", endTime: "18:00" },
+  ];
+  assert.deepEqual(validateWeeklyWorkingHoursInput({ workingHours: schedule }), {
+    valid: true,
+    value: { workingHours: schedule },
+  });
+  assert.deepEqual(validateWeeklyWorkingHoursInput({ workingHours: [] }), {
+    valid: true,
+    value: { workingHours: [] },
+  });
+  assert.equal(validateWeeklyWorkingHoursInput({}).valid, false);
+  assert.equal(
+    validateWeeklyWorkingHoursInput({
+      workingHours: [schedule[0], { ...schedule[0], startTime: "12:00" }],
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateWeeklyWorkingHoursInput({
+      workingHours: [{ dayOfWeek: 7, startTime: "09:00", endTime: "17:00" }],
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateWeeklyWorkingHoursInput({
+      workingHours: [{ dayOfWeek: 2, startTime: "17:00", endTime: "09:00" }],
+    }).valid,
+    false
   );
 });
 

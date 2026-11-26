@@ -25,10 +25,10 @@ app.get("/", (req, res) => {
   res.json({ message: "Salon booking API is running" });
 });
 
+app.use(workingHoursRoutes);
 app.use("/staff", staffRoutes);
 app.use("/auth", authRoutes);
 app.use(servicesRoutes);
-app.use(workingHoursRoutes);
 app.use(reservationsRoutes);
 
 app.use((req, res) => {

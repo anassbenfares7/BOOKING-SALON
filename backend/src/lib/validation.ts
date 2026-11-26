@@ -48,6 +48,10 @@ export type WorkingHoursInput = {
   endTime: string;
 };
 
+export type WeeklyWorkingHoursInput = {
+  workingHours: WorkingHoursInput[];
+};
+
 export type ReservationInput = {
   staffId: string;
   serviceId: string;
@@ -297,6 +301,37 @@ export function validateWorkingHoursInput(input: unknown): ValidationResult<Work
   }
 
   return valid({ dayOfWeek, startTime, endTime });
+}
+
+export function validateWeeklyWorkingHoursInput(
+  input: unknown
+): ValidationResult<WeeklyWorkingHoursInput> {
+  if (!isJsonObject(input)) return invalid(["Request body must be a JSON object"]);
+  if (!Array.isArray(input.workingHours)) {
+    return invalid(["workingHours must be an array"]);
+  }
+  if (input.workingHours.length > 7) {
+    return invalid(["workingHours cannot contain more than seven days"]);
+  }
+
+  const issues: string[] = [];
+  const seenDays = new Set<number>();
+  const workingHours: WorkingHoursInput[] = [];
+  input.workingHours.forEach((entry, index) => {
+    const validation = validateWorkingHoursInput(entry);
+    if (!validation.valid) {
+      issues.push(...validation.issues.map((issue) => `workingHours[${index}]: ${issue}`));
+      return;
+    }
+    if (seenDays.has(validation.value.dayOfWeek)) {
+      issues.push(`workingHours[${index}]: dayOfWeek must not be duplicated`);
+      return;
+    }
+    seenDays.add(validation.value.dayOfWeek);
+    workingHours.push(validation.value);
+  });
+
+  return issues.length > 0 ? invalid(issues) : valid({ workingHours });
 }
 
 export function validateReservationInput(input: unknown): ValidationResult<ReservationInput> {

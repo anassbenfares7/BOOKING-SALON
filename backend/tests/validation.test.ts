@@ -4,6 +4,7 @@ import {
   validateLoginInput,
   validateRegistrationInput,
   validateReservationInput,
+  validateReservationListQuery,
   validateServiceInput,
   validateStaffInput,
   validateWorkingHoursInput,
@@ -99,4 +100,18 @@ test("validates reservation IDs, date, and start time", () => {
   assert.equal(validateReservationInput({ ...reservation, staffId: "staff" }).valid, false);
   assert.equal(validateReservationInput({ ...reservation, date: "2026-02-30" }).valid, false);
   assert.equal(validateReservationInput({ ...reservation, startTime: "24:00" }).valid, false);
+});
+
+test("validates reservation history filters and defaults to ascending order", () => {
+  assert.deepEqual(validateReservationListQuery({}), {
+    valid: true,
+    value: { sort: "asc" },
+  });
+  assert.deepEqual(validateReservationListQuery({ status: "CONFIRMED", sort: "desc" }), {
+    valid: true,
+    value: { status: "CONFIRMED", sort: "desc" },
+  });
+  assert.equal(validateReservationListQuery({ status: "confirmed" }).valid, false);
+  assert.equal(validateReservationListQuery({ sort: "latest" }).valid, false);
+  assert.equal(validateReservationListQuery({ sort: ["asc", "desc"] }).valid, false);
 });

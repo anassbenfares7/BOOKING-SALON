@@ -49,6 +49,13 @@ export type ReservationInput = {
   startTime: string;
 };
 
+export type ReservationListQuery = {
+  status?: "PENDING" | "CONFIRMED" | "CANCELLED" | "COMPLETED";
+  sort: "asc" | "desc";
+};
+
+type ReservationStatusFilter = NonNullable<ReservationListQuery["status"]>;
+
 type JsonObject = Record<string, unknown>;
 
 function isJsonObject(value: unknown): value is JsonObject {
@@ -280,4 +287,27 @@ export function validateReservationInput(input: unknown): ValidationResult<Reser
   }
 
   return valid({ staffId, serviceId, date, startTime });
+}
+
+export function validateReservationListQuery(input: unknown): ValidationResult<ReservationListQuery> {
+  if (!isJsonObject(input)) return invalid(["Query parameters are invalid"]);
+
+  const issues: string[] = [];
+  const statuses: readonly ReservationStatusFilter[] = ["PENDING", "CONFIRMED", "CANCELLED", "COMPLETED"];
+  const status = input.status;
+  const validStatus = statuses.find((candidate) => candidate === status);
+  const sort = input.sort === undefined ? "asc" : input.sort;
+  const validSort = sort === "asc" || sort === "desc" ? sort : undefined;
+
+  if (status !== undefined && validStatus === undefined) {
+    issues.push("status must be PENDING, CONFIRMED, CANCELLED, or COMPLETED");
+  }
+  if (validSort === undefined) {
+    issues.push("sort must be asc or desc");
+  }
+  if (issues.length > 0) return invalid(issues);
+
+  if (validSort === undefined) return invalid(issues);
+  if (validStatus === undefined) return valid({ sort: validSort });
+  return valid({ status: validStatus, sort: validSort });
 }

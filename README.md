@@ -39,7 +39,10 @@ Full schema: [`backend/prisma/schema.prisma`](backend/prisma/schema.prisma)
 | `DELETE` | `/owner/services/:id`     |     Owner     |
 |   `GET`  | `/working-hours/:staffId` |     Public    |
 |   `PUT`  | `/staff/working-hours`    |     Staff     |
+|   `GET`  | `/reservations`           |     Client    |
 |  `POST`  | `/reservations`           |     Client    |
+
+`GET /reservations` returns only the authenticated client's reservations. It accepts an optional `status` (`PENDING`, `CONFIRMED`, `CANCELLED`, or `COMPLETED`) and `sort` (`asc` or `desc`, default `asc`) query parameter.
 
 ## Getting Started
 

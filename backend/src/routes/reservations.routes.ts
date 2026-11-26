@@ -9,6 +9,7 @@ import {
   isUuid,
   parseDateOnly,
   parseTimeMinutes,
+  validateReservationListQuery,
   validateReservationInput,
 } from "../lib/validation.js";
 
@@ -100,6 +101,52 @@ router.get("/availability", async (req, res) => {
   }
 
   res.json({ date, slots });
+});
+
+router.get("/reservations", requireAuth, requireRole("CLIENT"), async (req, res) => {
+  if (!req.userId) {
+    return res.status(401).json({ error: "Not authenticated" });
+  }
+
+  const validation = validateReservationListQuery(req.query);
+  if (!validation.valid) return sendValidationError(res, validation.issues);
+  const { status, sort } = validation.value;
+
+  const reservations = await prisma.reservation.findMany({
+    where: {
+      clientId: req.userId,
+      ...(status ? { status } : {}),
+    },
+    orderBy: [
+      { date: sort },
+      { startTime: sort },
+      { createdAt: "desc" },
+    ],
+    select: {
+      id: true,
+      date: true,
+      startTime: true,
+      priceAtBooking: true,
+      status: true,
+      createdAt: true,
+      staff: {
+        select: { id: true, name: true },
+      },
+      service: {
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          duration: true,
+          salon: {
+            select: { id: true, name: true, address: true },
+          },
+        },
+      },
+    },
+  });
+
+  res.json({ reservations });
 });
 
 router.post("/reservations", requireAuth, requireRole("CLIENT"), async (req, res) => {

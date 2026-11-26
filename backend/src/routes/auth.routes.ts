@@ -24,7 +24,6 @@ router.post("/register", async (req, res) => {
   const passwordHash = await bcrypt.hash(password, 10);
 
   let user;
-  let salonId;
   
   if (registration.role === "OWNER") {
     const result = await prisma.$transaction(async (tx) => {
@@ -32,7 +31,7 @@ router.post("/register", async (req, res) => {
         data: { name, email, passwordHash, role: "OWNER" },
       });
 
-      const newSalon = await tx.salon.create({
+      await tx.salon.create({
         data: {
           name: registration.salonName,
           address: registration.salonAddress,
@@ -40,11 +39,10 @@ router.post("/register", async (req, res) => {
         },
       });
 
-      return { newUser, newSalon };
+      return newUser;
     });
 
-    user = result.newUser;
-    salonId = result.newSalon.id;
+    user = result;
 
   } else {
     user = await prisma.user.create({
@@ -53,7 +51,7 @@ router.post("/register", async (req, res) => {
   }
 
   const token = jwt.sign(
-    { userId: user.id, role: user.role, salonId: salonId || null },
+    { userId: user.id },
     env.JWT_SECRET,
     { expiresIn: "7d" }
   );
@@ -86,15 +84,8 @@ router.post("/login", async (req, res) => {
     return res.status(401).json({ error: "Invalid email or password" });
   }  
 
-  let salonId;
-  if (user.role === "OWNER"){
-    salonId = (await prisma.salon.findUnique({ where: { ownerId: user.id }, select: {id: true} }))?.id;
-  } else if (user.role === "STAFF"){
-    salonId = user.salonId;
-  }
-
   const token = jwt.sign(
-    { userId: user.id, role: user.role, salonId: salonId || null },
+    { userId: user.id },
     env.JWT_SECRET,
     { expiresIn: "7d" }
   );

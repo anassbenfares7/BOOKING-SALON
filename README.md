@@ -39,6 +39,8 @@ Full schema: [`backend/prisma/schema.prisma`](backend/prisma/schema.prisma)
 | `DELETE` | `/staff/:id`              |     Owner     |
 | `GET`  | `/owner/salon`            |     Owner     |
 | `PATCH`| `/owner/salon`            |     Owner     |
+| `GET`  | `/salons`                 |     Public    |
+| `GET`  | `/salons/:id`             |     Public    |
 |   `GET`  | `/services/:salonId`      |     Public    |
 |  `POST`  | `/owner/services/`        |     Owner     |
 |   `PUT`  | `/owner/services/:id`     |     Owner     |
@@ -66,6 +68,8 @@ The availability and reservation APIs interpret `date` as a UTC calendar date an
 Owners can list and inspect staff in their salon, update a staff member's name/email or `isActive` state, and deactivate staff with `DELETE /staff/:id`. Deactivation preserves reservation history, prevents the account from logging in or booking new appointments, and can be reversed by setting `isActive` to `true` with `PATCH /staff/:id`.
 
 Owners can retrieve their salon profile and associated staff and services with `GET /owner/salon`. They can update the salon's `name` and/or `address` with `PATCH /owner/salon`; the endpoint only modifies the authenticated owner's salon.
+
+Anyone can discover salons with `GET /salons` or retrieve one by ID with `GET /salons/:id`. Both endpoints include public salon details and the salon's services, ordered by name.
 
 Staff can retrieve their own weekly schedule with `GET /staff/working-hours`. The existing `PUT /staff/working-hours` updates one day; `PUT /staff/working-hours/week` replaces the complete schedule using a `{ "workingHours": [...] }` body. Sending an empty array clears the schedule.
 

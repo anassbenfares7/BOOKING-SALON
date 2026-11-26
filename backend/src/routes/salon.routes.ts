@@ -1,11 +1,43 @@
 import { Router } from "express";
 import { prisma } from "../lib/prisma.js";
+import type { Prisma } from "../generated/prisma/client.js";
 import { sendValidationError } from "../lib/http.js";
-import { validateSalonUpdateInput } from "../lib/validation.js";
+import { isUuid, validateSalonUpdateInput } from "../lib/validation.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
 import { requireRole } from "../middleware/role.middleware.js";
 
 const router = Router();
+
+const publicSalonSelect = {
+  id: true,
+  name: true,
+  address: true,
+  services: {
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    select: { id: true, name: true, description: true, price: true, duration: true },
+  },
+} satisfies Prisma.SalonSelect;
+
+router.get("/salons", async (_req, res) => {
+  const salons = await prisma.salon.findMany({
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    select: publicSalonSelect,
+  });
+  return res.json({ salons });
+});
+
+router.get("/salons/:id", async (req, res) => {
+  const { id } = req.params;
+  if (!isUuid(id)) return sendValidationError(res, ["id must be a valid UUID"]);
+
+  const salon = await prisma.salon.findUnique({
+    where: { id },
+    select: publicSalonSelect,
+  });
+  if (!salon) return res.status(404).json({ error: "Salon not found" });
+
+  return res.json({ salon });
+});
 
 router.get("/owner/salon", requireAuth, requireRole("OWNER"), async (req, res) => {
   if (!req.userId || !req.salonId) {

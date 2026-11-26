@@ -81,6 +81,18 @@ The API runs on:
 
 `http://localhost:5000`
 
+### Build and test
+
+Run these commands from `backend/`:
+
+```bash
+npm test          # Run the automated tests
+npm run typecheck # Check TypeScript without generating output
+npm run build     # Compile the backend into backend/dist/
+```
+
+The test suite uses Node's built-in test runner with `tsx` to execute TypeScript tests. The configuration tests do not require a running database.
+
 ## Project Structure
 
 ```text

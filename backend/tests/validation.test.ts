@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  validateLoginInput,
+  validateRegistrationInput,
+  validateReservationInput,
+  validateServiceInput,
+  validateStaffInput,
+  validateWorkingHoursInput,
+} from "../src/lib/validation.js";
+
+test("validates registration roles, email, and owner salon details", () => {
+  const invalidRegistration = validateRegistrationInput({
+    name: "Example",
+    email: "not-an-email",
+    password: "password",
+    role: "STAFF",
+  });
+  assert.equal(invalidRegistration.valid, false);
+
+  const missingSalon = validateRegistrationInput({
+    name: "Example Owner",
+    email: "owner@example.test",
+    password: "password",
+    role: "OWNER",
+  });
+  assert.equal(missingSalon.valid, false);
+
+  const validClient = validateRegistrationInput({
+    name: "Example Client",
+    email: "Client@Example.test",
+    password: "password",
+    role: "CLIENT",
+  });
+  assert.deepEqual(validClient, {
+    valid: true,
+    value: {
+      name: "Example Client",
+      email: "Client@Example.test",
+      password: "password",
+      role: "CLIENT",
+    },
+  });
+});
+
+test("requires valid credentials for login and staff creation", () => {
+  assert.equal(validateLoginInput({ email: "bad", password: "secret" }).valid, false);
+  assert.equal(
+    validateStaffInput({ name: "Staff", email: "staff@example.test", password: 123 }).valid,
+    false
+  );
+  assert.equal(
+    validateStaffInput({ name: "Staff", email: "staff@example.test", password: "secret" }).valid,
+    true
+  );
+});
+
+test("validates service duration and finite non-negative prices", () => {
+  const service = { name: "Cut", description: "Haircut", duration: 30, price: 0 };
+  assert.equal(validateServiceInput(service).valid, true);
+  assert.equal(validateServiceInput({ ...service, duration: 0 }).valid, false);
+  assert.equal(validateServiceInput({ ...service, duration: 30.5 }).valid, false);
+  assert.equal(validateServiceInput({ ...service, price: -1 }).valid, false);
+  assert.equal(validateServiceInput({ ...service, price: Number.POSITIVE_INFINITY }).valid, false);
+  assert.equal(validateServiceInput({}, true).valid, false);
+  assert.deepEqual(validateServiceInput({ description: null }, true), {
+    valid: true,
+    value: { description: null },
+  });
+});
+
+test("validates working-hour day and time boundaries", () => {
+  assert.equal(
+    validateWorkingHoursInput({ dayOfWeek: 7, startTime: "09:00", endTime: "17:00" }).valid,
+    false
+  );
+  assert.equal(
+    validateWorkingHoursInput({ dayOfWeek: 1, startTime: "9:00", endTime: "17:00" }).valid,
+    false
+  );
+  assert.equal(
+    validateWorkingHoursInput({ dayOfWeek: 1, startTime: "17:00", endTime: "09:00" }).valid,
+    false
+  );
+  assert.equal(
+    validateWorkingHoursInput({ dayOfWeek: 1, startTime: "09:00", endTime: "17:00" }).valid,
+    true
+  );
+});
+
+test("validates reservation IDs, date, and start time", () => {
+  const reservation = {
+    staffId: "123e4567-e89b-12d3-a456-426614174000",
+    serviceId: "123e4567-e89b-12d3-a456-426614174001",
+    date: "2026-11-27",
+    startTime: "09:15",
+  };
+  assert.equal(validateReservationInput(reservation).valid, true);
+  assert.equal(validateReservationInput({ ...reservation, staffId: "staff" }).valid, false);
+  assert.equal(validateReservationInput({ ...reservation, date: "2026-02-30" }).valid, false);
+  assert.equal(validateReservationInput({ ...reservation, startTime: "24:00" }).valid, false);
+});

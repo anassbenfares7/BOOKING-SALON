@@ -6,6 +6,7 @@ import staffRoutes from "./routes/staff.routes.js";
 import servicesRoutes from "./routes/services.routes.js";
 import workingHoursRoutes from "./routes/workingHours.routes.js";
 import reservationsRoutes from "./routes/reservations.routes.js";
+import { errorHandler } from "./middleware/error.middleware.js";
 
 import cookieParser from "cookie-parser";
 
@@ -30,6 +31,10 @@ app.use(servicesRoutes);
 app.use(workingHoursRoutes);
 app.use(reservationsRoutes);
 
+app.use((req, res) => {
+  res.status(404).json({ error: "Route not found" });
+});
+app.use(errorHandler);
 
 const PORT = env.PORT;
 

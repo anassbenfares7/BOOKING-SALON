@@ -4,24 +4,17 @@ import jwt from "jsonwebtoken";
 import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
 import { readEnvironment } from "../config/env.js";
+import { sendValidationError } from "../lib/http.js";
+import { validateLoginInput, validateRegistrationInput } from "../lib/validation.js";
 
 const router = Router();
 const env = readEnvironment();
 
 router.post("/register", async (req, res) => {
-  const { name, email, password, role, salonName, salonAddress } = req.body;
-
-  if (!name || !email || !password || !role) {
-    return res.status(400).json({ error: "name, email, password, and role are required" });
-  }
-
-  if (role !== "CLIENT" && role !== "OWNER") {
-    return res.status(400).json({ error: "role must be CLIENT or OWNER" });
-  }
-
-  if (role === "OWNER" && (!salonName || !salonAddress)) {
-    return res.status(400).json({ error: "salonName and salonAddress are required for owner registration" });
-  }
+  const validation = validateRegistrationInput(req.body);
+  if (!validation.valid) return sendValidationError(res, validation.issues);
+  const registration = validation.value;
+  const { name, email, password, role } = registration;
 
   const existingUser = await prisma.user.findUnique({ where: { email } });
   if (existingUser) {
@@ -33,14 +26,18 @@ router.post("/register", async (req, res) => {
   let user;
   let salonId;
   
-  if (role === "OWNER") {
+  if (registration.role === "OWNER") {
     const result = await prisma.$transaction(async (tx) => {
       const newUser = await tx.user.create({
         data: { name, email, passwordHash, role: "OWNER" },
       });
 
       const newSalon = await tx.salon.create({
-        data: { name: salonName, address: salonAddress, ownerId: newUser.id },
+        data: {
+          name: registration.salonName,
+          address: registration.salonAddress,
+          ownerId: newUser.id,
+        },
       });
 
       return { newUser, newSalon };
@@ -75,11 +72,9 @@ router.post("/register", async (req, res) => {
 });
 
 router.post("/login", async (req, res) => {
-  const { email, password} = req.body;
-
-  if (!email || !password) {
-    return res.status(400).json({ error: "email, password are required" });
-  }
+  const validation = validateLoginInput(req.body);
+  if (!validation.valid) return sendValidationError(res, validation.issues);
+  const { email, password } = validation.value;
 
   const user = await prisma.user.findUnique({ where: { email } });
   if (!user) {

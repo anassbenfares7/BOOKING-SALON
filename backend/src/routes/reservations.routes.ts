@@ -1,37 +1,22 @@
 import { Router } from "express";
-import type { Response } from "express";
 import { prisma } from "../lib/prisma.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
 import { requireRole } from "../middleware/role.middleware.js";
+import { sendValidationError } from "../lib/http.js";
+import { ApiError } from "../middleware/error.middleware.js";
+import {
+  isUuid,
+  parseDateOnly,
+  parseTimeMinutes,
+  validateReservationInput,
+} from "../lib/validation.js";
 
 const router = Router();
 
 const SLOT_STEP_MINUTES = 15;
 
 type Interval = { start: number; end: number };
-
-class BookingError extends Error {
-  status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
-
-function parseTime(time: unknown): number | null {
-  if (typeof time !== "string") return null;
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time);
-  if (!match) return null;
-  return Number(match[1]) * 60 + Number(match[2]);
-}
-
-function parseDate(date: unknown): Date | null {
-  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
-  const parsed = new Date(date);
-  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return null;
-  return parsed;
-}
 
 function toTime(minutes: number): string {
   const h = String(Math.floor(minutes / 60)).padStart(2, "0");
@@ -52,137 +37,122 @@ async function getBookingContext(staffId: string, serviceId: string, bookingDate
     }),
   ]);
 
-  if (!staff || staff.role !== "STAFF") throw new BookingError(404, "Staff member not found");
-  if (!service) throw new BookingError(404, "Service not found");
+  if (!staff || staff.role !== "STAFF") throw new ApiError(404, "Staff member not found");
+  if (!service) throw new ApiError(404, "Service not found");
   if (service.salonId !== staff.salonId) {
-    throw new BookingError(400, "This service is not offered by this staff member's salon");
+    throw new ApiError(400, "This service is not offered by this staff member's salon");
   }
 
   if (!hours) return { service, workingHours: null };
 
-  const start = parseTime(hours.startTime);
-  const end = parseTime(hours.endTime);
+  const start = parseTimeMinutes(hours.startTime);
+  const end = parseTimeMinutes(hours.endTime);
   if (start === null || end === null) throw new Error("Invalid working hours stored for staff");
 
   return { service, workingHours: { start, end } };
 }
 
-async function getBookedIntervals(db: Prisma.TransactionClient, staffId: string, bookingDate: Date): Promise<Interval[]> {
+async function getBookedIntervals(
+  db: Prisma.TransactionClient | typeof prisma,
+  staffId: string,
+  bookingDate: Date
+): Promise<Interval[]> {
   const reservations = await db.reservation.findMany({
     where: { staffId, date: bookingDate, status: { not: "CANCELLED" } },
     select: { startTime: true, service: { select: { duration: true } } },
   });
 
-  return reservations.map((r) => {
-    const start = parseTime(r.startTime)!;
-    return { start, end: start + r.service.duration };
+  return reservations.map((reservation) => {
+    const start = parseTimeMinutes(reservation.startTime);
+    if (start === null) throw new Error("Invalid reservation time stored in database");
+    return { start, end: start + reservation.service.duration };
   });
-}
-
-function handleBookingError(error: unknown, res: Response, fallbackMessage: string) {
-  if (error instanceof BookingError) {
-    return res.status(error.status).json({ error: error.message });
-  }
-  return res.status(500).json({ error: fallbackMessage });
 }
 
 router.get("/availability", async (req, res) => {
   const { staffId, serviceId, date } = req.query;
+  const issues: string[] = [];
 
-  if (typeof staffId !== "string" || typeof serviceId !== "string" || typeof date !== "string") {
-    return res.status(400).json({ error: "staffId, serviceId, and date query parameters are required" });
+  if (!isUuid(staffId)) issues.push("staffId must be a valid UUID");
+  if (!isUuid(serviceId)) issues.push("serviceId must be a valid UUID");
+  if (parseDateOnly(date) === null) issues.push("date must be a valid date in YYYY-MM-DD format");
+  if (issues.length > 0) return sendValidationError(res, issues);
+
+  const bookingDate = parseDateOnly(date);
+  if (bookingDate === null || typeof staffId !== "string" || typeof serviceId !== "string" || typeof date !== "string") {
+    return sendValidationError(res, ["staffId, serviceId, and date are required"]);
   }
 
-  const bookingDate = parseDate(date);
-  if (!bookingDate) {
-    return res.status(400).json({ error: "Invalid date, expected YYYY-MM-DD" });
+  const { service, workingHours } = await getBookingContext(staffId, serviceId, bookingDate);
+  if (!workingHours) {
+    return res.json({ date, slots: [] });
   }
 
-  try {
-    const { service, workingHours } = await getBookingContext(staffId, serviceId, bookingDate);
-    if (!workingHours) {
-      return res.json({ date, slots: [] });
-    }
+  const booked = await getBookedIntervals(prisma, staffId, bookingDate);
+  const now = new Date();
+  const slots: string[] = [];
 
-    const booked = await getBookedIntervals(prisma, staffId, bookingDate);
-    const now = new Date();
-    const slots: string[] = [];
-
-    for (let start = workingHours.start; start + service.duration <= workingHours.end; start += SLOT_STEP_MINUTES) {
-      const time = toTime(start);
-      if (new Date(`${date}T${time}:00`) < now) continue;
-      if (overlapsAny(start, start + service.duration, booked)) continue;
-      slots.push(time);
-    }
-
-    res.json({ date, slots });
-  } catch (error) {
-    handleBookingError(error, res, "Failed to load availability");
+  for (let start = workingHours.start; start + service.duration <= workingHours.end; start += SLOT_STEP_MINUTES) {
+    const time = toTime(start);
+    if (new Date(`${date}T${time}:00`) < now) continue;
+    if (overlapsAny(start, start + service.duration, booked)) continue;
+    slots.push(time);
   }
+
+  res.json({ date, slots });
 });
 
 router.post("/reservations", requireAuth, requireRole("CLIENT"), async (req, res) => {
-  const { staffId, serviceId, date, startTime } = req.body;
-
-  if (!staffId || !serviceId || !date || !startTime) {
-    return res.status(400).json({ error: "staffId, serviceId, date, and startTime are required" });
-  }
+  const validation = validateReservationInput(req.body);
+  if (!validation.valid) return sendValidationError(res, validation.issues);
 
   if (!req.userId) {
     return res.status(401).json({ error: "Not authenticated" });
   }
   const clientId = req.userId;
+  const { staffId, serviceId, date, startTime } = validation.value;
+  const bookingDate = parseDateOnly(date);
+  const newStart = parseTimeMinutes(startTime);
 
-  const bookingDate = parseDate(date);
-  if (!bookingDate) {
-    return res.status(400).json({ error: "Invalid date, expected YYYY-MM-DD" });
+  if (bookingDate === null || newStart === null) {
+    return sendValidationError(res, ["date and startTime must be valid"]);
   }
-
-  const newStart = parseTime(startTime);
-  if (newStart === null) {
-    return res.status(400).json({ error: "Invalid time format, expected HH:MM" });
-  }
-
   if (new Date(`${date}T${startTime}:00`) < new Date()) {
     return res.status(400).json({ error: "Cannot book a time in the past" });
   }
 
-  try {
-    const { service, workingHours } = await getBookingContext(staffId, serviceId, bookingDate);
-    const newEnd = newStart + service.duration;
+  const { service, workingHours } = await getBookingContext(staffId, serviceId, bookingDate);
+  const newEnd = newStart + service.duration;
 
-    if (!workingHours) {
-      throw new BookingError(400, "This staff member does not work on this day");
-    }
-    if (newStart < workingHours.start || newEnd > workingHours.end) {
-      throw new BookingError(400, "Outside this staff member's working hours");
-    }
-
-    const reservation = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${staffId}))`;
-
-      const booked = await getBookedIntervals(tx, staffId, bookingDate);
-      if (overlapsAny(newStart, newEnd, booked)) {
-        throw new BookingError(409, "This time slot is no longer available");
-      }
-
-      return tx.reservation.create({
-        data: {
-          clientId,
-          staffId,
-          serviceId,
-          date: bookingDate,
-          startTime,
-          priceAtBooking: service.price,
-          status: "PENDING",
-        },
-      });
-    });
-
-    res.status(201).json({ message: "Reservation created", reservation });
-  } catch (error) {
-    handleBookingError(error, res, "Failed to create reservation");
+  if (!workingHours) {
+    throw new ApiError(400, "This staff member does not work on this day");
   }
+  if (newStart < workingHours.start || newEnd > workingHours.end) {
+    throw new ApiError(400, "Outside this staff member's working hours");
+  }
+
+  const reservation = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${staffId}))`;
+
+    const booked = await getBookedIntervals(tx, staffId, bookingDate);
+    if (overlapsAny(newStart, newEnd, booked)) {
+      throw new ApiError(409, "This time slot is no longer available");
+    }
+
+    return tx.reservation.create({
+      data: {
+        clientId,
+        staffId,
+        serviceId,
+        date: bookingDate,
+        startTime,
+        priceAtBooking: service.price,
+        status: "PENDING",
+      },
+    });
+  });
+
+  res.status(201).json({ message: "Reservation created", reservation });
 });
 
 export default router;

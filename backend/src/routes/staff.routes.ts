@@ -3,15 +3,15 @@ import bcrypt from "bcryptjs";
 import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
 import { requireRole } from "../middleware/role.middleware.js";
+import { sendValidationError } from "../lib/http.js";
+import { validateStaffInput } from "../lib/validation.js";
 
 const router = Router();
 
 router.post("/", requireAuth, requireRole("OWNER"), async (req, res) => {
-    const {name, email, password } = req.body;
-
-    if (!name || !email || !password) {
-        return res.status(400).json({ error: "name, email, password, and role are required" });
-    }
+    const validation = validateStaffInput(req.body);
+    if (!validation.valid) return sendValidationError(res, validation.issues);
+    const { name, email, password } = validation.value;
 
     const existingUser = await prisma.user.findUnique({ where: { email } });
     if (existingUser) {

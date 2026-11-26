@@ -93,6 +93,17 @@ npm run build     # Compile the backend into backend/dist/
 
 The test suite uses Node's built-in test runner with `tsx` to execute TypeScript tests. The configuration tests do not require a running database.
 
+Invalid request payloads return `400` with a common JSON shape:
+
+```json
+{
+  "error": "Validation failed",
+  "details": ["price must be a finite non-negative number"]
+}
+```
+
+Unexpected server errors are logged by the API and return a generic JSON `500` response.
+
 ## Project Structure
 
 ```text

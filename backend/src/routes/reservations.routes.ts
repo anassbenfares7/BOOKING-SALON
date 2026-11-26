@@ -17,6 +17,26 @@ const router = Router();
 
 const SLOT_STEP_MINUTES = 15;
 
+const managedReservationSelect = {
+  id: true,
+  date: true,
+  startTime: true,
+  priceAtBooking: true,
+  status: true,
+  createdAt: true,
+  client: { select: { id: true, name: true } },
+  staff: { select: { id: true, name: true } },
+  service: {
+    select: {
+      id: true,
+      name: true,
+      description: true,
+      duration: true,
+      salon: { select: { id: true, name: true, address: true } },
+    },
+  },
+} satisfies Prisma.ReservationSelect;
+
 type Interval = { start: number; end: number };
 
 function toTime(minutes: number): string {
@@ -149,7 +169,146 @@ router.get("/reservations", requireAuth, requireRole("CLIENT"), async (req, res)
   res.json({ reservations });
 });
 
-router.patch("/reservations/:id/cancel", requireAuth, requireRole("CLIENT"), async (req, res) => {
+async function respondWithManagedReservations(
+  req: import("express").Request,
+  res: import("express").Response,
+  scope: Prisma.ReservationWhereInput
+) {
+  const validation = validateReservationListQuery(req.query);
+  if (!validation.valid) return sendValidationError(res, validation.issues);
+  const { status, sort } = validation.value;
+
+  const reservations = await prisma.reservation.findMany({
+    where: { ...scope, ...(status ? { status } : {}) },
+    orderBy: [{ date: sort }, { startTime: sort }, { createdAt: "desc" }],
+    select: managedReservationSelect,
+  });
+  return res.json({ reservations });
+}
+
+router.get("/owner/reservations", requireAuth, requireRole("OWNER"), async (req, res) => {
+  if (!req.salonId) {
+    return res.status(400).json({ error: "No salon found for this account" });
+  }
+  return respondWithManagedReservations(req, res, {
+    service: { is: { salonId: req.salonId } },
+  });
+});
+
+router.get("/staff/reservations", requireAuth, requireRole("STAFF"), async (req, res) => {
+  if (!req.userId) {
+    return res.status(401).json({ error: "Not authenticated" });
+  }
+  return respondWithManagedReservations(req, res, { staffId: req.userId });
+});
+
+async function findManagedReservation(
+  id: string,
+  userId: string,
+  userRole: string,
+  salonId: string | null
+) {
+  const reservation = await prisma.reservation.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      staffId: true,
+      status: true,
+      date: true,
+      startTime: true,
+      clientId: true,
+      service: { select: { salonId: true } },
+    },
+  });
+  if (!reservation) return null;
+
+  if (userRole === "OWNER" && salonId && reservation.service.salonId === salonId) {
+    return reservation;
+  }
+  if (userRole === "STAFF" && reservation.staffId === userId) {
+    return reservation;
+  }
+  return null;
+}
+
+function getManagerScope(
+  userId: string,
+  userRole: string,
+  salonId: string | null
+): Prisma.ReservationWhereInput {
+  if (userRole === "OWNER" && salonId) {
+    return { service: { is: { salonId } } };
+  }
+  return { staffId: userId };
+}
+
+async function updateManagedReservationStatus(
+  id: string,
+  userId: string,
+  userRole: string,
+  salonId: string | null,
+  currentStatus: "PENDING" | "CONFIRMED",
+  nextStatus: "CONFIRMED" | "COMPLETED"
+) {
+  const reservation = await findManagedReservation(id, userId, userRole, salonId);
+  if (!reservation) {
+    throw new ApiError(404, "Reservation not found");
+  }
+  if (reservation.status !== currentStatus) {
+    throw new ApiError(409, `Only ${currentStatus} reservations can be changed to ${nextStatus}`);
+  }
+
+  const result = await prisma.reservation.updateMany({
+    where: {
+      id,
+      status: currentStatus,
+      ...getManagerScope(userId, userRole, salonId),
+    },
+    data: { status: nextStatus },
+  });
+  if (result.count !== 1) {
+    throw new ApiError(409, "Reservation status changed; reload and try again");
+  }
+  return { id, status: nextStatus };
+}
+
+router.patch("/reservations/:id/confirm", requireAuth, requireRole("OWNER", "STAFF"), async (req, res) => {
+  const { id } = req.params;
+  if (!isUuid(id)) return sendValidationError(res, ["id must be a valid UUID"]);
+  if (!req.userId || !req.userRole) {
+    return res.status(401).json({ error: "Not authenticated" });
+  }
+
+  const reservation = await updateManagedReservationStatus(
+    id,
+    req.userId,
+    req.userRole,
+    req.salonId ?? null,
+    "PENDING",
+    "CONFIRMED"
+  );
+  return res.json({ message: "Reservation confirmed", reservation });
+});
+
+router.patch("/reservations/:id/complete", requireAuth, requireRole("OWNER", "STAFF"), async (req, res) => {
+  const { id } = req.params;
+  if (!isUuid(id)) return sendValidationError(res, ["id must be a valid UUID"]);
+  if (!req.userId || !req.userRole) {
+    return res.status(401).json({ error: "Not authenticated" });
+  }
+
+  const reservation = await updateManagedReservationStatus(
+    id,
+    req.userId,
+    req.userRole,
+    req.salonId ?? null,
+    "CONFIRMED",
+    "COMPLETED"
+  );
+  return res.json({ message: "Reservation completed", reservation });
+});
+
+router.patch("/reservations/:id/cancel", requireAuth, async (req, res) => {
   const { id } = req.params;
   if (!isUuid(id)) {
     return sendValidationError(res, ["id must be a valid UUID"]);
@@ -158,13 +317,28 @@ router.patch("/reservations/:id/cancel", requireAuth, requireRole("CLIENT"), asy
     return res.status(401).json({ error: "Not authenticated" });
   }
 
-  const reservation = await prisma.reservation.findFirst({
-    where: { id, clientId: req.userId },
-    select: { id: true, date: true, startTime: true, status: true },
+  const reservation = await prisma.reservation.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      date: true,
+      startTime: true,
+      status: true,
+      clientId: true,
+      staffId: true,
+      service: { select: { salonId: true } },
+    },
   });
   if (!reservation) {
     return res.status(404).json({ error: "Reservation not found" });
   }
+  const isClient = req.userRole === "CLIENT" && reservation.clientId === req.userId;
+  const isOwner = req.userRole === "OWNER" && Boolean(req.salonId) && reservation.service.salonId === req.salonId;
+  const isAssignedStaff = req.userRole === "STAFF" && reservation.staffId === req.userId;
+  if (!isClient && !isOwner && !isAssignedStaff) {
+    return res.status(404).json({ error: "Reservation not found" });
+  }
+
   if (reservation.status === "CANCELLED") {
     throw new ApiError(409, "Reservation is already cancelled");
   }
@@ -173,14 +347,16 @@ router.patch("/reservations/:id/cancel", requireAuth, requireRole("CLIENT"), asy
   }
 
   const appointmentDate = reservation.date.toISOString().slice(0, 10);
-  if (new Date(`${appointmentDate}T${reservation.startTime}:00`) <= new Date()) {
+  if (isClient && new Date(`${appointmentDate}T${reservation.startTime}:00`) <= new Date()) {
     throw new ApiError(400, "Past reservations cannot be cancelled");
   }
 
   const result = await prisma.reservation.updateMany({
     where: {
       id,
-      clientId: req.userId,
+      ...(isClient ? { clientId: req.userId } : {}),
+      ...(isAssignedStaff ? { staffId: req.userId } : {}),
+      ...(isOwner && req.salonId ? { service: { is: { salonId: req.salonId } } } : {}),
       status: { in: ["PENDING", "CONFIRMED"] },
     },
     data: { status: "CANCELLED" },

@@ -39,13 +39,17 @@ Full schema: [`backend/prisma/schema.prisma`](backend/prisma/schema.prisma)
 | `DELETE` | `/owner/services/:id`     |     Owner     |
 |   `GET`  | `/working-hours/:staffId` |     Public    |
 |   `PUT`  | `/staff/working-hours`    |     Staff     |
-|   `GET`  | `/reservations`           |     Client    |
-|  `POST`  | `/reservations`           |     Client    |
-| `PATCH` | `/reservations/:id/cancel`|     Client    |
+|   `GET`  | `/reservations`             |     Client    |
+|   `GET`  | `/owner/reservations`       |     Owner     |
+|   `GET`  | `/staff/reservations`       |     Staff     |
+|  `POST`  | `/reservations`             |     Client    |
+| `PATCH` | `/reservations/:id/cancel`  | Client/Owner/Staff |
+| `PATCH` | `/reservations/:id/confirm` | Owner/Staff |
+| `PATCH` | `/reservations/:id/complete`| Owner/Staff |
 
-`GET /reservations` returns only the authenticated client's reservations. It accepts an optional `status` (`PENDING`, `CONFIRMED`, `CANCELLED`, or `COMPLETED`) and `sort` (`asc` or `desc`, default `asc`) query parameter.
+Client, owner, and staff reservation lists accept an optional `status` (`PENDING`, `CONFIRMED`, `CANCELLED`, or `COMPLETED`) and `sort` (`asc` or `desc`, default `asc`) query parameter. Each list is scoped to the authenticated client, the owner's salon, or the staff member's assigned reservations, respectively.
 
-Clients can cancel their own future `PENDING` or `CONFIRMED` reservations with `PATCH /reservations/:id/cancel`. Cancellation changes the status to `CANCELLED` and keeps the reservation in history.
+Clients can cancel their own future `PENDING` or `CONFIRMED` reservations. Owners and assigned staff can cancel pending or confirmed reservations in their scope. Cancellation changes the status to `CANCELLED` and keeps the reservation in history. Owners and assigned staff can confirm pending reservations and complete confirmed reservations.
 
 ## Getting Started
 

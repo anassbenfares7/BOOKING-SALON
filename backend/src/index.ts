@@ -6,6 +6,7 @@ import staffRoutes from "./routes/staff.routes.js";
 import servicesRoutes from "./routes/services.routes.js";
 import workingHoursRoutes from "./routes/workingHours.routes.js";
 import reservationsRoutes from "./routes/reservations.routes.js";
+import salonRoutes from "./routes/salon.routes.js";
 import { errorHandler } from "./middleware/error.middleware.js";
 
 import cookieParser from "cookie-parser";
@@ -26,6 +27,7 @@ app.get("/", (req, res) => {
 });
 
 app.use(workingHoursRoutes);
+app.use(salonRoutes);
 app.use("/staff", staffRoutes);
 app.use("/auth", authRoutes);
 app.use(servicesRoutes);

@@ -28,6 +28,11 @@ export type StaffUpdateInput = {
   isActive?: boolean;
 };
 
+export type SalonUpdateInput = {
+  name?: string;
+  address?: string;
+};
+
 export type CreateServiceInput = {
   name: string;
   description: string;
@@ -209,6 +214,29 @@ export function validateStaffUpdateInput(input: unknown): ValidationResult<Staff
   if (hasIsActive) {
     if (typeof input.isActive !== "boolean") issues.push("isActive must be a boolean");
     else value.isActive = input.isActive;
+  }
+
+  return issues.length > 0 ? invalid(issues) : valid(value);
+}
+
+export function validateSalonUpdateInput(input: unknown): ValidationResult<SalonUpdateInput> {
+  if (!isJsonObject(input)) return invalid(["Request body must be a JSON object"]);
+
+  const issues: string[] = [];
+  const value: SalonUpdateInput = {};
+  const hasName = Object.prototype.hasOwnProperty.call(input, "name");
+  const hasAddress = Object.prototype.hasOwnProperty.call(input, "address");
+
+  if (!hasName && !hasAddress) {
+    issues.push("At least one salon field must be provided");
+  }
+  if (hasName) {
+    if (!isNonEmptyString(input.name)) issues.push("name must be a non-empty string");
+    else value.name = input.name.trim();
+  }
+  if (hasAddress) {
+    if (!isNonEmptyString(input.address)) issues.push("address must be a non-empty string");
+    else value.address = input.address.trim();
   }
 
   return issues.length > 0 ? invalid(issues) : valid(value);

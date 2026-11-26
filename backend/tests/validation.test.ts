@@ -5,6 +5,7 @@ import {
   validateRegistrationInput,
   validateReservationInput,
   validateReservationListQuery,
+  validateSalonUpdateInput,
   validateServiceInput,
   validateStaffInput,
   validateStaffUpdateInput,
@@ -72,6 +73,21 @@ test("validates partial staff profile and activation updates", () => {
   assert.equal(validateStaffUpdateInput({ name: " " }).valid, false);
   assert.equal(validateStaffUpdateInput({ email: "invalid" }).valid, false);
   assert.equal(validateStaffUpdateInput({ isActive: "false" }).valid, false);
+});
+
+test("validates partial salon profile updates", () => {
+  assert.deepEqual(validateSalonUpdateInput({ name: "  New Name  " }), {
+    valid: true,
+    value: { name: "New Name" },
+  });
+  assert.deepEqual(validateSalonUpdateInput({ address: "  123 Main St  " }), {
+    valid: true,
+    value: { address: "123 Main St" },
+  });
+  assert.equal(validateSalonUpdateInput({}).valid, false);
+  assert.equal(validateSalonUpdateInput({ ownerId: "another-owner" }).valid, false);
+  assert.equal(validateSalonUpdateInput({ name: " " }).valid, false);
+  assert.equal(validateSalonUpdateInput({ address: null }).valid, false);
 });
 
 test("validates service duration and finite non-negative prices", () => {

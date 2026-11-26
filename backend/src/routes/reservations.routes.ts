@@ -149,6 +149,52 @@ router.get("/reservations", requireAuth, requireRole("CLIENT"), async (req, res)
   res.json({ reservations });
 });
 
+router.patch("/reservations/:id/cancel", requireAuth, requireRole("CLIENT"), async (req, res) => {
+  const { id } = req.params;
+  if (!isUuid(id)) {
+    return sendValidationError(res, ["id must be a valid UUID"]);
+  }
+  if (!req.userId) {
+    return res.status(401).json({ error: "Not authenticated" });
+  }
+
+  const reservation = await prisma.reservation.findFirst({
+    where: { id, clientId: req.userId },
+    select: { id: true, date: true, startTime: true, status: true },
+  });
+  if (!reservation) {
+    return res.status(404).json({ error: "Reservation not found" });
+  }
+  if (reservation.status === "CANCELLED") {
+    throw new ApiError(409, "Reservation is already cancelled");
+  }
+  if (reservation.status === "COMPLETED") {
+    throw new ApiError(409, "Completed reservations cannot be cancelled");
+  }
+
+  const appointmentDate = reservation.date.toISOString().slice(0, 10);
+  if (new Date(`${appointmentDate}T${reservation.startTime}:00`) <= new Date()) {
+    throw new ApiError(400, "Past reservations cannot be cancelled");
+  }
+
+  const result = await prisma.reservation.updateMany({
+    where: {
+      id,
+      clientId: req.userId,
+      status: { in: ["PENDING", "CONFIRMED"] },
+    },
+    data: { status: "CANCELLED" },
+  });
+  if (result.count !== 1) {
+    throw new ApiError(409, "Reservation is no longer cancellable");
+  }
+
+  res.json({
+    message: "Reservation cancelled",
+    reservation: { id, status: "CANCELLED" },
+  });
+});
+
 router.post("/reservations", requireAuth, requireRole("CLIENT"), async (req, res) => {
   const validation = validateReservationInput(req.body);
   if (!validation.valid) return sendValidationError(res, validation.issues);

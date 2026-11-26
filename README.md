@@ -41,8 +41,11 @@ Full schema: [`backend/prisma/schema.prisma`](backend/prisma/schema.prisma)
 |   `PUT`  | `/staff/working-hours`    |     Staff     |
 |   `GET`  | `/reservations`           |     Client    |
 |  `POST`  | `/reservations`           |     Client    |
+| `PATCH` | `/reservations/:id/cancel`|     Client    |
 
 `GET /reservations` returns only the authenticated client's reservations. It accepts an optional `status` (`PENDING`, `CONFIRMED`, `CANCELLED`, or `COMPLETED`) and `sort` (`asc` or `desc`, default `asc`) query parameter.
+
+Clients can cancel their own future `PENDING` or `CONFIRMED` reservations with `PATCH /reservations/:id/cancel`. Cancellation changes the status to `CANCELLED` and keeps the reservation in history.
 
 ## Getting Started
 

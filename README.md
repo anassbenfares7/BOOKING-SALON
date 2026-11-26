@@ -53,6 +53,8 @@ Clients can cancel their own future `PENDING` or `CONFIRMED` reservations. Owner
 
 Reservation status transitions are limited to `PENDING` to `CONFIRMED` or `CANCELLED`, and `CONFIRMED` to `COMPLETED` or `CANCELLED`. `COMPLETED` and `CANCELLED` reservations are terminal.
 
+The availability and reservation APIs interpret `date` as a UTC calendar date and `startTime` as UTC `HH:mm`. Reservation start times must match the 15-minute slots returned by availability.
+
 ## Getting Started
 
 ### 1. Install dependencies

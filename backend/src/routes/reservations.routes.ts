@@ -7,6 +7,14 @@ import { sendValidationError } from "../lib/http.js";
 import { ApiError } from "../middleware/error.middleware.js";
 import { canTransitionReservationStatus } from "../lib/reservation-status.js";
 import {
+  BOOKING_SLOT_STEP_MINUTES,
+  excludeExpiredIntervals,
+  getAvailableSlots,
+  getSlotUnavailableReason,
+  isAppointmentAtOrBeforeNow,
+  type MinuteInterval,
+} from "../lib/booking-availability.js";
+import {
   isUuid,
   parseDateOnly,
   parseTimeMinutes,
@@ -15,8 +23,6 @@ import {
 } from "../lib/validation.js";
 
 const router = Router();
-
-const SLOT_STEP_MINUTES = 15;
 
 const managedReservationSelect = {
   id: true,
@@ -37,18 +43,6 @@ const managedReservationSelect = {
     },
   },
 } satisfies Prisma.ReservationSelect;
-
-type Interval = { start: number; end: number };
-
-function toTime(minutes: number): string {
-  const h = String(Math.floor(minutes / 60)).padStart(2, "0");
-  const m = String(minutes % 60).padStart(2, "0");
-  return `${h}:${m}`;
-}
-
-function overlapsAny(start: number, end: number, booked: Interval[]): boolean {
-  return booked.some((b) => b.start < end && b.end > start);
-}
 
 async function getBookingContext(staffId: string, serviceId: string, bookingDate: Date) {
   const [staff, service, hours] = await Promise.all([
@@ -78,9 +72,9 @@ async function getBookedIntervals(
   db: Prisma.TransactionClient | typeof prisma,
   staffId: string,
   bookingDate: Date
-): Promise<Interval[]> {
+): Promise<MinuteInterval[]> {
   const reservations = await db.reservation.findMany({
-    where: { staffId, date: bookingDate, status: { not: "CANCELLED" } },
+    where: { staffId, date: bookingDate, status: { in: ["PENDING", "CONFIRMED"] } },
     select: { startTime: true, service: { select: { duration: true } } },
   });
 
@@ -89,6 +83,22 @@ async function getBookedIntervals(
     if (start === null) throw new Error("Invalid reservation time stored in database");
     return { start, end: start + reservation.service.duration };
   });
+}
+
+function throwForUnavailableSlot(reason: ReturnType<typeof getSlotUnavailableReason>): void {
+  switch (reason) {
+    case "past":
+      throw new ApiError(400, "Cannot book a time in the past");
+    case "outside-working-hours":
+      throw new ApiError(400, "Outside this staff member's working hours");
+    case "off-grid":
+      throw new ApiError(
+        400,
+        `Start time must align with ${BOOKING_SLOT_STEP_MINUTES}-minute booking slots`
+      );
+    case "overlapping-booking":
+      throw new ApiError(409, "This time slot is no longer available");
+  }
 }
 
 router.get("/availability", async (req, res) => {
@@ -110,17 +120,10 @@ router.get("/availability", async (req, res) => {
     return res.json({ date, slots: [] });
   }
 
-  const booked = await getBookedIntervals(prisma, staffId, bookingDate);
+  const fetchedIntervals = await getBookedIntervals(prisma, staffId, bookingDate);
   const now = new Date();
-  const slots: string[] = [];
-
-  for (let start = workingHours.start; start + service.duration <= workingHours.end; start += SLOT_STEP_MINUTES) {
-    const time = toTime(start);
-    if (new Date(`${date}T${time}:00`) < now) continue;
-    if (overlapsAny(start, start + service.duration, booked)) continue;
-    slots.push(time);
-  }
-
+  const booked = excludeExpiredIntervals(bookingDate, fetchedIntervals, now);
+  const slots = getAvailableSlots(bookingDate, workingHours, service.duration, booked, now);
   res.json({ date, slots });
 });
 
@@ -314,9 +317,14 @@ router.patch("/reservations/:id/cancel", requireAuth, async (req, res) => {
     return res.status(404).json({ error: "Reservation not found" });
   }
 
-  const appointmentDate = reservation.date.toISOString().slice(0, 10);
-  if (isClient && new Date(`${appointmentDate}T${reservation.startTime}:00`) <= new Date()) {
-    throw new ApiError(400, "Past reservations cannot be cancelled");
+  if (isClient) {
+    const appointmentStart = parseTimeMinutes(reservation.startTime);
+    if (appointmentStart === null) {
+      throw new Error("Invalid reservation time stored in database");
+    }
+    if (isAppointmentAtOrBeforeNow(reservation.date, appointmentStart, new Date())) {
+      throw new ApiError(400, "Past reservations cannot be cancelled");
+    }
   }
 
   let scope: Prisma.ReservationWhereInput;
@@ -352,27 +360,27 @@ router.post("/reservations", requireAuth, requireRole("CLIENT"), async (req, res
   if (bookingDate === null || newStart === null) {
     return sendValidationError(res, ["date and startTime must be valid"]);
   }
-  if (new Date(`${date}T${startTime}:00`) < new Date()) {
+  if (isAppointmentAtOrBeforeNow(bookingDate, newStart, new Date())) {
     return res.status(400).json({ error: "Cannot book a time in the past" });
   }
 
   const { service, workingHours } = await getBookingContext(staffId, serviceId, bookingDate);
-  const newEnd = newStart + service.duration;
-
   if (!workingHours) {
     throw new ApiError(400, "This staff member does not work on this day");
   }
-  if (newStart < workingHours.start || newEnd > workingHours.end) {
-    throw new ApiError(400, "Outside this staff member's working hours");
-  }
+  throwForUnavailableSlot(
+    getSlotUnavailableReason(bookingDate, newStart, service.duration, workingHours, [], new Date())
+  );
 
   const reservation = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${staffId}))`;
 
-    const booked = await getBookedIntervals(tx, staffId, bookingDate);
-    if (overlapsAny(newStart, newEnd, booked)) {
-      throw new ApiError(409, "This time slot is no longer available");
-    }
+    const fetchedIntervals = await getBookedIntervals(tx, staffId, bookingDate);
+    const now = new Date();
+    const booked = excludeExpiredIntervals(bookingDate, fetchedIntervals, now);
+    throwForUnavailableSlot(
+      getSlotUnavailableReason(bookingDate, newStart, service.duration, workingHours, booked, now)
+    );
 
     return tx.reservation.create({
       data: {

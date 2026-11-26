@@ -3,8 +3,10 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
+import { readEnvironment } from "../config/env.js";
 
 const router = Router();
+const env = readEnvironment();
 
 router.post("/register", async (req, res) => {
   const { name, email, password, role, salonName, salonAddress } = req.body;
@@ -55,13 +57,13 @@ router.post("/register", async (req, res) => {
 
   const token = jwt.sign(
     { userId: user.id, role: user.role, salonId: salonId || null },
-    process.env.JWT_SECRET as string,
+    env.JWT_SECRET,
     { expiresIn: "7d" }
   );
 
   res.cookie("token", token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: env.NODE_ENV === "production",
     sameSite: "lax",
     maxAge: 7 * 24 * 60 * 60 * 1000,
   });
@@ -98,13 +100,13 @@ router.post("/login", async (req, res) => {
 
   const token = jwt.sign(
     { userId: user.id, role: user.role, salonId: salonId || null },
-    process.env.JWT_SECRET as string,
+    env.JWT_SECRET,
     { expiresIn: "7d" }
   );
 
   res.cookie("token", token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: env.NODE_ENV === "production",
     sameSite: "lax",
     maxAge: 7 * 24 * 60 * 60 * 1000,
   });

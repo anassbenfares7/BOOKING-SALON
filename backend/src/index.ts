@@ -1,6 +1,6 @@
 import express from "express";
 import cors from "cors";
-import dotenv from "dotenv";
+import { readEnvironment } from "./config/env.js";
 import authRoutes from "./routes/auth.routes.js";
 import staffRoutes from "./routes/staff.routes.js";
 import servicesRoutes from "./routes/services.routes.js";
@@ -9,12 +9,12 @@ import reservationsRoutes from "./routes/reservations.routes.js";
 
 import cookieParser from "cookie-parser";
 
-dotenv.config();
+const env = readEnvironment();
 
 const app = express();
 
 app.use(cors({
-  origin: process.env.NODE_ENV === "production" ? process.env.CLIENT_URL: true,
+  origin: env.NODE_ENV === "production" ? env.CLIENT_URL : true,
   credentials: true
 }));
 app.use(express.json());
@@ -31,7 +31,7 @@ app.use(workingHoursRoutes);
 app.use(reservationsRoutes);
 
 
-const PORT = process.env.PORT || 5000;
+const PORT = env.PORT;
 
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);

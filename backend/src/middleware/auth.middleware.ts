@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import type { Request, Response, NextFunction } from "express";
+import { readEnvironment } from "../config/env.js";
 
 export function requireAuth(req: Request, res: Response, next: NextFunction) {
   const token = req.cookies.token;
@@ -9,7 +10,8 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
   }
 
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET as string) as {
+    const env = readEnvironment();
+    const payload = jwt.verify(token, env.JWT_SECRET) as {
       userId: string;
       role: string;
       salonId: string | null;

@@ -138,6 +138,8 @@ Integration tests should use `TEST_DATABASE_URL` and import `cleanTestDatabase` 
 
 Authentication integration tests start the Express app on an ephemeral local port, verify client and owner registration, duplicate-email and login failures, `/auth/me`, cookies, and role-protected access, then remove their records.
 
+Management integration tests cover owner-only staff and service routes, cross-salon denial, staff and service updates/deletion, deactivation, public staff schedules, and atomic weekly working-hours replacement.
+
 Invalid request payloads return `400` with a common JSON shape:
 
 ```json

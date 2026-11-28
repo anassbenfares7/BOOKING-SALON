@@ -7,7 +7,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --import tsx --test tests/env.test.ts tests/validation.test.ts tests/booking-availability.test.ts tests/auth.integration.test.ts",
+    "test": "node --import tsx --test tests/env.test.ts tests/validation.test.ts tests/booking-availability.test.ts tests/auth.integration.test.ts tests/management.integration.test.ts",
     "test:db:setup": "tsx scripts/setup-test-db.ts",
     "test:db:down": "docker compose --env-file .env.test -f docker-compose.test.yml down -v",
     "test:db:reset": "tsx scripts/setup-test-db.ts"

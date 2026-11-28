@@ -125,6 +125,17 @@ npm run build     # Compile the backend into backend/dist/
 
 The test suite uses Node's built-in test runner with `tsx` to execute TypeScript tests. The configuration tests do not require a running database.
 
+For database integration tests, copy `backend/.env.test.example` to `backend/.env.test`, replace the local test password, and keep `.env.test` untracked. Docker Compose must be available.
+
+```bash
+cd backend
+npm run test:db:setup # start isolated PostgreSQL and apply migrations
+npm test
+npm run test:db:down  # stop PostgreSQL and remove test data
+```
+
+Integration tests should use `TEST_DATABASE_URL` and import `cleanTestDatabase` from `test-support/test-database.ts` before and after each test. The cleanup helper refuses database names that do not end in `_test`, preventing accidental cleanup of the development database.
+
 Invalid request payloads return `400` with a common JSON shape:
 
 ```json

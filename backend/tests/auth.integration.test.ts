@@ -1,0 +1,194 @@
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { parse } from "dotenv";
+import { after, before, beforeEach, test } from "node:test";
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+
+const backendDirectory = resolve(process.cwd());
+const envTestPath = resolve(backendDirectory, ".env.test");
+if (!existsSync(envTestPath)) {
+  throw new Error("Missing backend/.env.test. Run the test database setup first.");
+}
+
+const testEnvironment = parse(readFileSync(envTestPath));
+process.env.NODE_ENV = "test";
+process.env.JWT_SECRET = "integration-test-secret-that-is-at-least-32-characters";
+process.env.PORT = "5050";
+const testDatabaseUrl =
+  process.env.TEST_DATABASE_URL ??
+  testEnvironment.TEST_DATABASE_URL?.replace(":5433/", ":5432/");
+if (!testDatabaseUrl) throw new Error("TEST_DATABASE_URL is required");
+process.env.TEST_DATABASE_URL = testDatabaseUrl;
+process.env.DATABASE_URL = testDatabaseUrl;
+
+const [{ app }, { testPrisma, cleanTestDatabase }] = await Promise.all([
+  import("../src/app.js"),
+  import("../test-support/test-database.js"),
+]);
+
+let server: Server;
+let baseUrl: string;
+
+before(async () => {
+  await cleanTestDatabase();
+  await new Promise<void>((resolveListening) => {
+    server = app.listen(0, "127.0.0.1", resolveListening);
+  });
+  const address = server.address() as AddressInfo;
+  baseUrl = `http://127.0.0.1:${address.port}`;
+});
+
+beforeEach(async () => {
+  await cleanTestDatabase();
+});
+
+after(async () => {
+  await cleanTestDatabase();
+  await testPrisma.$disconnect();
+  await new Promise<void>((resolveClosed, rejectClosed) => {
+    server.close((error) => error ? rejectClosed(error) : resolveClosed());
+  });
+});
+
+async function request(
+  path: string,
+  options: { method?: string; body?: unknown; cookie?: string } = {}
+) {
+  const response = await fetch(`${baseUrl}${path}`, {
+    method: options.method ?? "GET",
+    headers: {
+      ...(options.body === undefined ? {} : { "content-type": "application/json" }),
+      ...(options.cookie ? { cookie: options.cookie } : {}),
+    },
+    ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+  });
+  const setCookie = response.headers.get("set-cookie");
+  return {
+    status: response.status,
+    body: await response.json(),
+    cookie: setCookie?.split(";")[0],
+  };
+}
+
+test("client registration creates a client and authenticates with a secure cookie", async () => {
+  const result = await request("/auth/register", {
+    method: "POST",
+    body: {
+      name: "Test Client",
+      email: "client-auth@example.test",
+      password: "test-password",
+      role: "CLIENT",
+    },
+  });
+
+  assert.equal(result.status, 201);
+  assert.equal(result.body.user.role, "CLIENT");
+  assert.match(result.cookie ?? "", /^token=/);
+
+  const me = await request("/auth/me", { cookie: result.cookie });
+  assert.equal(me.status, 200);
+  assert.equal(me.body.user.email, "client-auth@example.test");
+  assert.equal(me.body.user.role, "CLIENT");
+});
+
+test("owner registration creates an owner and linked salon", async () => {
+  const result = await request("/auth/register", {
+    method: "POST",
+    body: {
+      name: "Test Owner",
+      email: "owner-auth@example.test",
+      password: "test-password",
+      role: "OWNER",
+      salonName: "Auth Test Salon",
+      salonAddress: "1 Test Street",
+    },
+  });
+
+  assert.equal(result.status, 201);
+  assert.equal(result.body.user.role, "OWNER");
+  assert.match(result.cookie ?? "", /^token=/);
+
+  const salon = await testPrisma.salon.findUnique({
+    where: { ownerId: result.body.user.id },
+  });
+  assert.equal(salon?.name, "Auth Test Salon");
+  assert.equal(salon?.address, "1 Test Street");
+});
+
+test("duplicate email registration is rejected", async () => {
+  const body = {
+    name: "Test Client",
+    email: "duplicate-auth@example.test",
+    password: "test-password",
+    role: "CLIENT",
+  };
+  assert.equal((await request("/auth/register", { method: "POST", body })).status, 201);
+
+  const duplicate = await request("/auth/register", { method: "POST", body });
+  assert.equal(duplicate.status, 409);
+  assert.equal(duplicate.body.error, "Email already in use");
+});
+
+test("login succeeds with valid credentials and fails with invalid credentials", async () => {
+  await request("/auth/register", {
+    method: "POST",
+    body: {
+      name: "Login Client",
+      email: "login-auth@example.test",
+      password: "correct-password",
+      role: "CLIENT",
+    },
+  });
+
+  const success = await request("/auth/login", {
+    method: "POST",
+    body: { email: "login-auth@example.test", password: "correct-password" },
+  });
+  assert.equal(success.status, 200);
+  assert.match(success.cookie ?? "", /^token=/);
+
+  const wrongPassword = await request("/auth/login", {
+    method: "POST",
+    body: { email: "login-auth@example.test", password: "wrong-password" },
+  });
+  assert.equal(wrongPassword.status, 401);
+
+  const unknownUser = await request("/auth/login", {
+    method: "POST",
+    body: { email: "unknown-auth@example.test", password: "test-password" },
+  });
+  assert.equal(unknownUser.status, 401);
+});
+
+test("auth/me rejects missing cookies and role-protected routes enforce roles", async () => {
+  const unauthenticated = await request("/auth/me");
+  assert.equal(unauthenticated.status, 401);
+
+  const client = await request("/auth/register", {
+    method: "POST",
+    body: {
+      name: "Role Client",
+      email: "role-client@example.test",
+      password: "test-password",
+      role: "CLIENT",
+    },
+  });
+  assert.equal(client.status, 201);
+  assert.equal((await request("/owner/salon", { cookie: client.cookie })).status, 403);
+
+  const owner = await request("/auth/register", {
+    method: "POST",
+    body: {
+      name: "Role Owner",
+      email: "role-owner@example.test",
+      password: "test-password",
+      role: "OWNER",
+      salonName: "Role Salon",
+      salonAddress: "2 Role Street",
+    },
+  });
+  assert.equal(owner.status, 201);
+  assert.equal((await request("/owner/salon", { cookie: owner.cookie })).status, 200);
+});

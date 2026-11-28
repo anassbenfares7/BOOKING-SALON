@@ -136,6 +136,8 @@ npm run test:db:down  # stop PostgreSQL and remove test data
 
 Integration tests should use `TEST_DATABASE_URL` and import `cleanTestDatabase` from `test-support/test-database.ts` before and after each test. The cleanup helper refuses database names that do not end in `_test`, preventing accidental cleanup of the development database.
 
+Authentication integration tests start the Express app on an ephemeral local port, verify client and owner registration, duplicate-email and login failures, `/auth/me`, cookies, and role-protected access, then remove their records.
+
 Invalid request payloads return `400` with a common JSON shape:
 
 ```json

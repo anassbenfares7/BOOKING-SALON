@@ -140,6 +140,8 @@ Authentication integration tests start the Express app on an ephemeral local por
 
 Management integration tests cover owner-only staff and service routes, cross-salon denial, staff and service updates/deletion, deactivation, public staff schedules, and atomic weekly working-hours replacement.
 
+Reservation integration tests cover UTC availability, past and outside-hours bookings, 15-minute slot alignment, overlaps, concurrent duplicate attempts, cancellation, and terminal status transitions.
+
 Invalid request payloads return `400` with a common JSON shape:
 
 ```json

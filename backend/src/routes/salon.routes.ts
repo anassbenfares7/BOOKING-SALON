@@ -23,11 +23,15 @@ const publicSalonSelect = {
   },
 } satisfies Prisma.SalonSelect;
 
-router.get("/salons", async (_req, res) => {
-  const salons = await prisma.salon.findMany({
+export async function listPublicSalons() {
+  return prisma.salon.findMany({
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: publicSalonSelect,
   });
+}
+
+router.get("/salons", async (_req, res) => {
+  const salons = await listPublicSalons();
   return res.json({ salons });
 });
 

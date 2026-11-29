@@ -8,6 +8,8 @@ const originalEnvironment = {
   JWT_SECRET: process.env.JWT_SECRET,
   DATABASE_URL: process.env.DATABASE_URL,
   CLIENT_URL: process.env.CLIENT_URL,
+  GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+  GEMINI_MODEL: process.env.GEMINI_MODEL,
 };
 
 function restoreEnvironment() {
@@ -42,6 +44,8 @@ test("loads validated configuration", () => {
   process.env.JWT_SECRET = "a".repeat(32);
   process.env.DATABASE_URL = "postgresql://localhost/booking_salon";
   process.env.CLIENT_URL = "http://localhost:5173";
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_MODEL;
 
   assert.deepEqual(readEnvironment(), {
     NODE_ENV: "test",
@@ -49,5 +53,7 @@ test("loads validated configuration", () => {
     JWT_SECRET: "a".repeat(32),
     DATABASE_URL: "postgresql://localhost/booking_salon",
     CLIENT_URL: "http://localhost:5173",
+    GEMINI_API_KEY: undefined,
+    GEMINI_MODEL: "gemini-3.5-flash-lite",
   });
 });

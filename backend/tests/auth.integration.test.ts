@@ -16,6 +16,8 @@ const testEnvironment = parse(readFileSync(envTestPath));
 process.env.NODE_ENV = "test";
 process.env.JWT_SECRET = "integration-test-secret-that-is-at-least-32-characters";
 process.env.PORT = "5050";
+delete process.env.GEMINI_API_KEY;
+delete process.env.GEMINI_MODEL;
 const testDatabaseUrl =
   process.env.TEST_DATABASE_URL ??
   testEnvironment.TEST_DATABASE_URL?.replace(":5433/", ":5432/");
@@ -165,6 +167,11 @@ test("login succeeds with valid credentials and fails with invalid credentials",
 test("auth/me rejects missing cookies and role-protected routes enforce roles", async () => {
   const unauthenticated = await request("/auth/me");
   assert.equal(unauthenticated.status, 401);
+  const anonymousAssistant = await request("/assistant/chat", {
+    method: "POST",
+    body: { messages: [{ role: "user", text: "Find a haircut" }] },
+  });
+  assert.equal(anonymousAssistant.status, 401);
 
   const client = await request("/auth/register", {
     method: "POST",
@@ -177,6 +184,12 @@ test("auth/me rejects missing cookies and role-protected routes enforce roles", 
   });
   assert.equal(client.status, 201);
   assert.equal((await request("/owner/salon", { cookie: client.cookie })).status, 403);
+  const unconfiguredAssistant = await request("/assistant/chat", {
+    method: "POST",
+    cookie: client.cookie,
+    body: { messages: [{ role: "user", text: "Find a haircut" }] },
+  });
+  assert.equal(unconfiguredAssistant.status, 503);
 
   const owner = await request("/auth/register", {
     method: "POST",

@@ -46,12 +46,18 @@ after(async () => {
   });
 });
 
-async function request(path: string, options: { method?: string; body?: unknown; cookie?: string } = {}) {
+async function request(path: string, options: {
+  method?: string;
+  body?: unknown;
+  cookie?: string;
+  headers?: Record<string, string>;
+} = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
     method: options.method ?? "GET",
     headers: {
       ...(options.body === undefined ? {} : { "content-type": "application/json" }),
       ...(options.cookie ? { cookie: options.cookie } : {}),
+      ...options.headers,
     },
     ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
   });
@@ -61,6 +67,38 @@ async function request(path: string, options: { method?: string; body?: unknown;
     cookie: response.headers.get("set-cookie")?.split(";")[0],
   };
 }
+
+test("booking retries with the same idempotency key return one reservation", async () => {
+  const context = await createBookingContext();
+  const client = await registerClient("reservation-idempotent-client@example.test");
+  const booking = {
+    staffId: context.staffId,
+    serviceId: context.serviceId,
+    date: context.date,
+    startTime: "09:00",
+  };
+  const options = {
+    method: "POST",
+    cookie: client.cookie,
+    headers: { "Idempotency-Key": "reservation-request-0001" },
+    body: booking,
+  };
+  const [first, retry] = await Promise.all([
+    request("/reservations", options),
+    request("/reservations", options),
+  ]);
+  assert.deepEqual([first.status, retry.status].sort(), [200, 201]);
+  assert.equal(first.body.reservation.id, retry.body.reservation.id);
+
+  const changedRequest = await request("/reservations", {
+    ...options,
+    body: { ...booking, startTime: "10:00" },
+  });
+  assert.equal(changedRequest.status, 409);
+
+  const history = await request("/reservations", { cookie: client.cookie });
+  assert.equal(history.body.reservations.length, 1);
+});
 
 async function registerOwner() {
   return request("/auth/register", {

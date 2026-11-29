@@ -8,6 +8,7 @@ import servicesRoutes from "./routes/services.routes.js";
 import workingHoursRoutes from "./routes/workingHours.routes.js";
 import reservationsRoutes from "./routes/reservations.routes.js";
 import salonRoutes from "./routes/salon.routes.js";
+import assistantRoutes from "./routes/assistant.routes.js";
 import { errorHandler } from "./middleware/error.middleware.js";
 
 const env = readEnvironment();
@@ -28,6 +29,7 @@ app.get("/", (req, res) => {
 app.use(workingHoursRoutes);
 app.use(salonRoutes);
 app.use(reservationsRoutes);
+app.use(assistantRoutes);
 app.use("/staff", staffRoutes);
 app.use("/auth", authRoutes);
 app.use(servicesRoutes);

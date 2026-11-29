@@ -82,5 +82,8 @@ model Reservation {
   startTime      String
   priceAtBooking Decimal
   status          ReservationStatus @default(PENDING)
+  idempotencyKey  String?
   createdAt      DateTime          @default(now())
+
+  @@unique([clientId, idempotencyKey])
 }

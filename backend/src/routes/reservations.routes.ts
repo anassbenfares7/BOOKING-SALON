@@ -90,6 +90,23 @@ async function getBookedIntervals(
   });
 }
 
+export async function findAvailableSlots(staffId: string, serviceId: string, date: string) {
+  const bookingDate = parseDateOnly(date);
+  if (!bookingDate) throw new ApiError(400, "date must be a valid date in YYYY-MM-DD format");
+
+  const { service, workingHours } = await getBookingContext(staffId, serviceId, bookingDate);
+  if (!workingHours) return [];
+
+  const intervals = await getBookedIntervals(prisma, staffId, bookingDate);
+  return getAvailableSlots(
+    bookingDate,
+    workingHours,
+    service.duration,
+    excludeExpiredIntervals(bookingDate, intervals, new Date()),
+    new Date()
+  );
+}
+
 function throwForUnavailableSlot(reason: ReturnType<typeof getSlotUnavailableReason>): void {
   switch (reason) {
     case "past":
@@ -115,20 +132,11 @@ router.get("/availability", async (req, res) => {
   if (parseDateOnly(date) === null) issues.push("date must be a valid date in YYYY-MM-DD format");
   if (issues.length > 0) return sendValidationError(res, issues);
 
-  const bookingDate = parseDateOnly(date);
-  if (bookingDate === null || typeof staffId !== "string" || typeof serviceId !== "string" || typeof date !== "string") {
+  if (typeof staffId !== "string" || typeof serviceId !== "string" || typeof date !== "string") {
     return sendValidationError(res, ["staffId, serviceId, and date are required"]);
   }
 
-  const { service, workingHours } = await getBookingContext(staffId, serviceId, bookingDate);
-  if (!workingHours) {
-    return res.json({ date, slots: [] });
-  }
-
-  const fetchedIntervals = await getBookedIntervals(prisma, staffId, bookingDate);
-  const now = new Date();
-  const booked = excludeExpiredIntervals(bookingDate, fetchedIntervals, now);
-  const slots = getAvailableSlots(bookingDate, workingHours, service.duration, booked, now);
+  const slots = await findAvailableSlots(staffId, serviceId, date);
   res.json({ date, slots });
 });
 
@@ -354,6 +362,12 @@ router.post("/reservations", requireAuth, requireRole("CLIENT"), async (req, res
   const validation = validateReservationInput(req.body);
   if (!validation.valid) return sendValidationError(res, validation.issues);
 
+  const rawIdempotencyKey = req.header("Idempotency-Key");
+  const idempotencyKey = rawIdempotencyKey?.trim();
+  if (rawIdempotencyKey !== undefined && (!idempotencyKey || !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey))) {
+    return sendValidationError(res, ["Idempotency-Key must be 8-128 letters, digits, dots, underscores, colons, or hyphens"]);
+  }
+
   if (!req.userId) {
     return res.status(401).json({ error: "Not authenticated" });
   }
@@ -365,42 +379,77 @@ router.post("/reservations", requireAuth, requireRole("CLIENT"), async (req, res
   if (bookingDate === null || newStart === null) {
     return sendValidationError(res, ["date and startTime must be valid"]);
   }
-  if (isAppointmentAtOrBeforeNow(bookingDate, newStart, new Date())) {
+  const validBookingDate = bookingDate;
+
+  async function findIdempotentReservation(db: Prisma.TransactionClient | typeof prisma) {
+    if (!idempotencyKey) return null;
+    const existing = await db.reservation.findUnique({
+      where: { clientId_idempotencyKey: { clientId, idempotencyKey } },
+    });
+    if (
+      existing &&
+      (existing.staffId !== staffId ||
+        existing.serviceId !== serviceId ||
+      existing.date.getTime() !== validBookingDate.getTime() ||
+        existing.startTime !== startTime)
+    ) {
+      throw new ApiError(409, "Idempotency-Key was already used for a different booking");
+    }
+    return existing;
+  }
+
+  const previousAttempt = await findIdempotentReservation(prisma);
+  if (previousAttempt) {
+    return res.status(200).json({ message: "Reservation already created", reservation: previousAttempt });
+  }
+
+  if (isAppointmentAtOrBeforeNow(validBookingDate, newStart, new Date())) {
     return res.status(400).json({ error: "Cannot book a time in the past" });
   }
 
-  const { service, workingHours } = await getBookingContext(staffId, serviceId, bookingDate);
+  const { service, workingHours } = await getBookingContext(staffId, serviceId, validBookingDate);
   if (!workingHours) {
     throw new ApiError(400, "This staff member does not work on this day");
   }
   throwForUnavailableSlot(
-    getSlotUnavailableReason(bookingDate, newStart, service.duration, workingHours, [], new Date())
+    getSlotUnavailableReason(validBookingDate, newStart, service.duration, workingHours, [], new Date())
   );
 
   const reservation = await prisma.$transaction(async (tx) => {
+    if (idempotencyKey) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`idempotency:${clientId}:${idempotencyKey}`}))`;
+    }
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${staffId}))`;
 
-    const fetchedIntervals = await getBookedIntervals(tx, staffId, bookingDate);
+    const existing = await findIdempotentReservation(tx);
+    if (existing) return { reservation: existing, replayed: true };
+
+    const fetchedIntervals = await getBookedIntervals(tx, staffId, validBookingDate);
     const now = new Date();
     const booked = excludeExpiredIntervals(bookingDate, fetchedIntervals, now);
     throwForUnavailableSlot(
-      getSlotUnavailableReason(bookingDate, newStart, service.duration, workingHours, booked, now)
+      getSlotUnavailableReason(validBookingDate, newStart, service.duration, workingHours, booked, now)
     );
 
-    return tx.reservation.create({
+    const created = await tx.reservation.create({
       data: {
         clientId,
         staffId,
         serviceId,
-        date: bookingDate,
+        date: validBookingDate,
         startTime,
         priceAtBooking: service.price,
         status: "PENDING",
+        ...(idempotencyKey ? { idempotencyKey } : {}),
       },
     });
+    return { reservation: created, replayed: false };
   });
 
-  res.status(201).json({ message: "Reservation created", reservation });
+  res.status(reservation.replayed ? 200 : 201).json({
+    message: reservation.replayed ? "Reservation already created" : "Reservation created",
+    reservation: reservation.reservation,
+  });
 });
 
 export default router;

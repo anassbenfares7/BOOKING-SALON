@@ -1,0 +1,344 @@
+{
+  "name": "Salon booking with explicit confirmation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "salon-booking-confirmation",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "0ec593b9-06d6-4d82-b52c-0f93337b68cd",
+      "name": "Booking request",
+      "webhookId": "c01cd546-8084-4e16-a774-e49ff681ef2e",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "configure-booking-webhook-auth",
+          "name": "Configure booking webhook authentication"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json.body ?? $input.first().json;\nconst uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;\nconst date = typeof input.date === 'string' ? input.date : '';\nconst time = typeof input.startTime === 'string' ? input.startTime : '';\nconst dateValue = new Date(`${date}T00:00:00Z`);\nif (!uuid.test(input.staffId ?? '') || !uuid.test(input.serviceId ?? '')) throw new Error('staffId and serviceId must be UUIDs');\nif (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || Number.isNaN(dateValue.getTime()) || dateValue.toISOString().slice(0, 10) !== date) throw new Error('date must be a real YYYY-MM-DD date');\nif (!/^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(time)) throw new Error('startTime must be a valid HH:MM UTC time');\nif (typeof input.confirmed !== 'boolean') throw new Error('confirmed must be true or false');\nif (typeof input.idempotencyKey !== 'string' || !/^[A-Za-z0-9._:-]{8,128}$/.test(input.idempotencyKey)) throw new Error('idempotencyKey must be 8-128 safe characters');\nreturn [{ json: { staffId: input.staffId, serviceId: input.serviceId, date, startTime: time, confirmed: input.confirmed, idempotencyKey: input.idempotencyKey } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "6f44c36e-6356-4d05-b635-d95e6df51032",
+      "name": "Validate request"
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:5000/availability",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "staffId",
+              "value": "={{ $json.staffId }}"
+            },
+            {
+              "name": "serviceId",
+              "value": "={{ $json.serviceId }}"
+            },
+            {
+              "name": "date",
+              "value": "={{ $json.date }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "397a59d4-0dd0-48f6-818f-a461bd136e30",
+      "name": "Check live availability"
+    },
+    {
+      "parameters": {
+        "jsCode": "const request = $('Validate request').item.json;\nconst availability = $input.first().json;\nif (!availability || !Array.isArray(availability.slots) || !availability.slots.every(slot => typeof slot === 'string')) throw new Error('Salon API returned an invalid availability response');\nconst slots = availability.slots;\nreturn [{ json: { ...request, available: slots.includes(request.startTime), alternatives: slots.slice(0, 20) } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "id": "6541a2e3-6806-4e7a-a4e0-f3a0c192902b",
+      "name": "Verify selected slot"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7ebdb3ad-9f22-4db4-b169-8118a063c6dd",
+              "leftValue": "={{ $json.available }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
+      "id": "c6ad5e2e-6a1e-4e4f-91bb-31ab2d76d6c1",
+      "name": "Slot is available?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ available: false, alternatives: $json.alternatives, timezone: 'UTC' }) }}",
+        "options": {
+          "responseCode": 409
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1100,
+        200
+      ],
+      "id": "2e0cdaaa-9947-40ab-8f76-66434885adf1",
+      "name": "Return unavailable"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3f8f6df8-2521-49f7-910e-4375df5a4971",
+              "leftValue": "={{ $json.confirmed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        0
+      ],
+      "id": "c1d48069-978c-44f4-96ef-940660e2bd23",
+      "name": "User confirmed?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ requiresConfirmation: true, booking: { staffId: $json.staffId, serviceId: $json.serviceId, date: $json.date, startTime: $json.startTime, timezone: 'UTC' }, message: 'Review the exact slot, then submit it again with confirmed=true only after the user approves.' }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1320,
+        200
+      ],
+      "id": "1ca362f0-36a2-42ba-a4aa-5a705e04fa61",
+      "name": "Return confirmation quote"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:5000/reservations",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Validate request').item.json.idempotencyKey }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { staffId: $('Validate request').item.json.staffId, serviceId: $('Validate request').item.json.serviceId, date: $('Validate request').item.json.date, startTime: $('Validate request').item.json.startTime } }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        -120
+      ],
+      "id": "0a9ebdc3-da34-4cec-a7e4-12791d541139",
+      "name": "Create reservation",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "configure-salon-api-cookie",
+          "name": "Configure Salon API session cookie"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": "={{ $json.message === 'Reservation created' ? 201 : 200 }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1540,
+        -120
+      ],
+      "id": "7bad47db-8683-4ba8-8ed4-0932ea136f5a",
+      "name": "Return booking result"
+    }
+  ],
+  "connections": {
+    "Booking request": {
+      "main": [
+        [
+          {
+            "node": "Validate request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate request": {
+      "main": [
+        [
+          {
+            "node": "Check live availability",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check live availability": {
+      "main": [
+        [
+          {
+            "node": "Verify selected slot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify selected slot": {
+      "main": [
+        [
+          {
+            "node": "Slot is available?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slot is available?": {
+      "main": [
+        [
+          {
+            "node": "User confirmed?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return unavailable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "User confirmed?": {
+      "main": [
+        [
+          {
+            "node": "Create reservation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return confirmation quote",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create reservation": {
+      "main": [
+        [
+          {
+            "node": "Return booking result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "8b596780-3fbb-4a2d-b932-07f6bb693568",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

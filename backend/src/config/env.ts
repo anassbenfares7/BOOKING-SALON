@@ -6,6 +6,8 @@ export type Environment = {
   JWT_SECRET: string;
   DATABASE_URL: string;
   CLIENT_URL: string | undefined;
+  GEMINI_API_KEY: string | undefined;
+  GEMINI_MODEL: string;
 };
 
 function readRequired(name: string): string {
@@ -38,5 +40,7 @@ export function readEnvironment(): Environment {
     JWT_SECRET: jwtSecret,
     DATABASE_URL: readRequired("DATABASE_URL"),
     CLIENT_URL: process.env.CLIENT_URL?.trim() || undefined,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY?.trim() || undefined,
+    GEMINI_MODEL: process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite",
   };
 }

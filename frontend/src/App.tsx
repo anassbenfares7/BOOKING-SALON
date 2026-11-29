@@ -11,6 +11,7 @@ import {
   type User,
   type WorkingHour,
 } from "./api";
+import AssistantPage from "./AssistantPage";
 import "./App.css";
 
 type SessionState = User | null;
@@ -90,6 +91,7 @@ function Shell({
           <a href="/#salons" data-route>Explore salons</a>
           {user ? (
             <>
+              {user.role === "CLIENT" && <button className="nav-link" onClick={() => navigate("/assistant")}>Ask Serein</button>}
               <button className="nav-link" onClick={() => navigate("/dashboard")}>My space</button>
               <button className="button button-outline button-small" onClick={onLogout}>Sign out</button>
             </>
@@ -286,6 +288,7 @@ function BookingForm({ salon, onReservation }: { salon: Salon; onReservation: ()
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [busy, setBusy] = useState(false);
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
 
   async function checkAvailability() {
     if (!serviceId || !staffId || !date) {
@@ -315,11 +318,13 @@ function BookingForm({ salon, onReservation }: { salon: Salon; onReservation: ()
     try {
       await api("/reservations", {
         method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
         body: { staffId, serviceId, date, startTime: selectedTime },
       });
       setSuccess(`Your request for ${formatDate(date)} at ${selectedTime} UTC was sent.`);
       setSlots([]);
       setSelectedTime("");
+      setIdempotencyKey(crypto.randomUUID());
       onReservation();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Booking could not be completed.");
@@ -334,16 +339,16 @@ function BookingForm({ salon, onReservation }: { salon: Salon; onReservation: ()
         <Notice>This salon needs to add services and active stylists before accepting bookings.</Notice>
       ) : (
         <>
-          <label>Service<select value={serviceId} onChange={(event) => { setServiceId(event.target.value); setSlots([]); setSelectedTime(""); }}>
+          <label>Service<select value={serviceId} onChange={(event) => { setServiceId(event.target.value); setSlots([]); setSelectedTime(""); setIdempotencyKey(crypto.randomUUID()); }}>
             {salon.services.map((service) => <option value={service.id} key={service.id}>{service.name} · {service.duration} min</option>)}
           </select></label>
-          <label>Stylist<select value={staffId} onChange={(event) => { setStaffId(event.target.value); setSlots([]); setSelectedTime(""); }}>
+          <label>Stylist<select value={staffId} onChange={(event) => { setStaffId(event.target.value); setSlots([]); setSelectedTime(""); setIdempotencyKey(crypto.randomUUID()); }}>
             {salon.staff.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}</option>)}
           </select></label>
-          <label>Date<input type="date" value={date} min={TODAY_UTC} onChange={(event) => { setDate(event.target.value); setSlots([]); setSelectedTime(""); }} /></label>
+          <label>Date<input type="date" value={date} min={TODAY_UTC} onChange={(event) => { setDate(event.target.value); setSlots([]); setSelectedTime(""); setIdempotencyKey(crypto.randomUUID()); }} /></label>
           <Button variant="outline" onClick={checkAvailability} disabled={busy}>{busy ? "Checking..." : "Show available times"}</Button>
           {slots.length > 0 && <div className="slot-grid" aria-label="Available appointment times">
-            {slots.map((slot) => <button key={slot} className={`slot-button ${selectedTime === slot ? "selected" : ""}`} onClick={() => setSelectedTime(slot)}>{slot}</button>)}
+            {slots.map((slot) => <button key={slot} className={`slot-button ${selectedTime === slot ? "selected" : ""}`} onClick={() => { if (selectedTime !== slot) setIdempotencyKey(crypto.randomUUID()); setSelectedTime(slot); }}>{slot}</button>)}
           </div>}
           {selectedTime && <Button onClick={book} disabled={busy}>{busy ? "Sending request..." : `Request ${selectedTime} UTC`}</Button>}
         </>
@@ -727,6 +732,12 @@ function App() {
         <AuthPage mode={pathname === "/login" ? "login" : "register"} onAuthenticated={onAuthenticated} />
       ) : pathname === "/dashboard" ? (
         user ? <Dashboard user={user} onSessionUpdated={() => setRefreshKey((key) => key + 1)} /> : <AuthPage mode="login" onAuthenticated={onAuthenticated} />
+      ) : pathname === "/assistant" ? (
+        user?.role === "CLIENT"
+          ? <AssistantPage onBooked={() => setRefreshKey((key) => key + 1)} />
+          : user
+            ? <section className="wrap page-state"><Notice>Booking assistance is available to client accounts.</Notice></section>
+            : <AuthPage mode="login" onAuthenticated={onAuthenticated} />
       ) : detailMatch ? (
         <SalonPage salonId={decodeURIComponent(detailMatch[1])} user={user} navigate={navigate} onReservation={() => setRefreshKey((key) => key + 1)} />
       ) : (

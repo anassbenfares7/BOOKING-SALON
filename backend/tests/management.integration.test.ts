@@ -124,6 +124,11 @@ test("staff CRUD stays scoped to the owner's salon", async () => {
   const ownerAList = await request("/staff", { cookie: ownerA.cookie });
   assert.equal(ownerAList.status, 200);
   assert.deepEqual(ownerAList.body.staff.map((member: { id: string }) => member.id), [staffId]);
+  const salonA = await testPrisma.salon.findUnique({ where: { ownerId: ownerA.body.user.id } });
+  assert.ok(salonA);
+  const publicSalon = await request(`/salons/${salonA.id}`);
+  assert.equal(publicSalon.status, 200);
+  assert.deepEqual(publicSalon.body.salon.staff, [{ id: staffId, name: "Staff A" }]);
 
   assert.equal((await request(`/staff/${staffId}`, { cookie: ownerB.cookie })).status, 404);
   assert.equal((await request(`/staff/${staffId}`, {
@@ -213,6 +218,9 @@ test("working-hours CRUD is staff-scoped and weekly updates are atomic", async (
     body: { email: "management-schedule-staff@example.test", password: "staff-password" },
   });
   assert.equal(login.status, 200);
+  const staffReservations = await request("/staff/reservations", { cookie: login.cookie });
+  assert.equal(staffReservations.status, 200);
+  assert.deepEqual(staffReservations.body.reservations, []);
 
   const initial = await request("/staff/working-hours", { cookie: login.cookie });
   assert.equal(initial.status, 200);

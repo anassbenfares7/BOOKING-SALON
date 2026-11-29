@@ -12,6 +12,11 @@ const publicSalonSelect = {
   id: true,
   name: true,
   address: true,
+  staff: {
+    where: { role: "STAFF", isActive: true },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true },
+  },
   services: {
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: { id: true, name: true, description: true, price: true, duration: true },

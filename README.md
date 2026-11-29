@@ -31,6 +31,7 @@ Full schema: [`backend/prisma/schema.prisma`](backend/prisma/schema.prisma)
 | :------: | ------------------------- | :-----------: |
 |  `POST`  | `/auth/register`          |     Public    |
 |  `POST`  | `/auth/login`             |     Public    |
+|   `POST`  | `/auth/logout`            | Authenticated |
 |   `GET`  | `/auth/me`                | Authenticated |
 |   `GET`  | `/staff`                  |     Owner     |
 |  `POST`  | `/staff`                  |     Owner     |
@@ -101,6 +102,10 @@ The response is `201` with `{ "user": { "id", "name", "email", "role" } }` and s
 
 Returns `200` with `{ "message", "user" }` and sets `token`. Invalid credentials return `401`; a deactivated account returns `403`.
 
+### `POST /auth/logout`
+
+Clears the authenticated browser's `token` cookie.
+
 ### `GET /auth/me`
 
 Requires authentication. Returns the current user ID, name, email, and role.
@@ -134,7 +139,7 @@ Public. Returns all salons and each salon's services:
 
 ### `GET /salons/:id`
 
-Public. Returns one salon in the same shape under `{ "salon": ... }`. Invalid UUIDs return `400`; unknown salons return `404`.
+Public. Returns one salon in the same shape under `{ "salon": ... }`, including active staff IDs/names needed to check availability. Invalid UUIDs return `400`; unknown salons return `404`.
 
 ### `GET /owner/salon`
 
@@ -438,6 +443,25 @@ Authentication integration tests start the Express app on an ephemeral local por
 Management integration tests cover owner-only staff and service routes, cross-salon denial, staff and service updates/deletion, deactivation, public staff schedules, and atomic weekly working-hours replacement.
 
 Reservation integration tests cover UTC availability, past and outside-hours bookings, 15-minute slot alignment, overlaps, concurrent duplicate attempts, cancellation, and terminal status transitions.
+
+### Frontend
+
+The client application uses React, TypeScript, and Vite. In `frontend/`, create `.env.local` with the API URL if it differs from the development default:
+
+```env
+VITE_API_URL=http://localhost:5000
+```
+
+Then run:
+
+```bash
+npm install
+npm run dev
+npm run build
+npm run lint
+```
+
+Vite runs at `http://localhost:5173` by default. The API's development CORS setting allows the local client origin. In production, set the backend `CLIENT_URL` to the exact frontend origin and set `VITE_API_URL` to the HTTPS API URL.
 
 ## MCP and n8n integration plan
 

@@ -27,10 +27,10 @@ app.get("/", (req, res) => {
 
 app.use(workingHoursRoutes);
 app.use(salonRoutes);
+app.use(reservationsRoutes);
 app.use("/staff", staffRoutes);
 app.use("/auth", authRoutes);
 app.use(servicesRoutes);
-app.use(reservationsRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ error: "Route not found" });

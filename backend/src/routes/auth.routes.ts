@@ -107,6 +107,15 @@ router.post("/login", async (req, res) => {
 
 });
 
+router.post("/logout", (_req, res) => {
+  res.clearCookie("token", {
+    httpOnly: true,
+    secure: env.NODE_ENV === "production",
+    sameSite: "lax",
+  });
+  return res.json({ message: "Logged out successfully" });
+});
+
 router.get("/me", requireAuth, async (req, res) => {
   if (!req.userId) {
     return res.status(401).json({ error: "Not authenticated" });

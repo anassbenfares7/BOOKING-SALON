@@ -191,4 +191,11 @@ test("auth/me rejects missing cookies and role-protected routes enforce roles", 
   });
   assert.equal(owner.status, 201);
   assert.equal((await request("/owner/salon", { cookie: owner.cookie })).status, 200);
+
+  const logout = await request("/auth/logout", {
+    method: "POST",
+    cookie: owner.cookie,
+  });
+  assert.equal(logout.status, 200);
+  assert.equal(logout.body.message, "Logged out successfully");
 });

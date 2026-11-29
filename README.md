@@ -56,22 +56,318 @@ Full schema: [`backend/prisma/schema.prisma`](backend/prisma/schema.prisma)
 | `PATCH` | `/reservations/:id/cancel`  | Client/Owner/Staff |
 | `PATCH` | `/reservations/:id/confirm` | Owner/Staff |
 | `PATCH` | `/reservations/:id/complete`| Owner/Staff |
+|   `GET`  | `/`                       |     Public    |
 
-Client, owner, and staff reservation lists accept an optional `status` (`PENDING`, `CONFIRMED`, `CANCELLED`, or `COMPLETED`) and `sort` (`asc` or `desc`, default `asc`) query parameter. Each list is scoped to the authenticated client, the owner's salon, or the staff member's assigned reservations, respectively.
+## Authentication
 
-Clients can cancel their own future `PENDING` or `CONFIRMED` reservations. Owners and assigned staff can cancel pending or confirmed reservations in their scope. Cancellation changes the status to `CANCELLED` and keeps the reservation in history. Owners and assigned staff can confirm pending reservations and complete confirmed reservations.
+All authenticated routes use a JWT stored in the HTTP-only `token` cookie. Register or log in first, then send the cookie automatically by an HTTP client with credential/cookie support.
 
-Reservation status transitions are limited to `PENDING` to `CONFIRMED` or `CANCELLED`, and `CONFIRMED` to `COMPLETED` or `CANCELLED`. `COMPLETED` and `CANCELLED` reservations are terminal.
+### `POST /auth/register`
 
-The availability and reservation APIs interpret `date` as a UTC calendar date and `startTime` as UTC `HH:mm`. Reservation start times must match the 15-minute slots returned by availability.
+Register a client:
 
-Owners can list and inspect staff in their salon, update a staff member's name/email or `isActive` state, and deactivate staff with `DELETE /staff/:id`. Deactivation preserves reservation history, prevents the account from logging in or booking new appointments, and can be reversed by setting `isActive` to `true` with `PATCH /staff/:id`.
+```json
+{
+  "name": "Example Client",
+  "email": "client@example.com",
+  "password": "strong-password",
+  "role": "CLIENT"
+}
+```
 
-Owners can retrieve their salon profile and associated staff and services with `GET /owner/salon`. They can update the salon's `name` and/or `address` with `PATCH /owner/salon`; the endpoint only modifies the authenticated owner's salon.
+Register an owner:
 
-Anyone can discover salons with `GET /salons` or retrieve one by ID with `GET /salons/:id`. Both endpoints include public salon details and the salon's services, ordered by name.
+```json
+{
+  "name": "Example Owner",
+  "email": "owner@example.com",
+  "password": "strong-password",
+  "role": "OWNER",
+  "salonName": "Example Salon",
+  "salonAddress": "123 Example Street"
+}
+```
 
-Staff can retrieve their own weekly schedule with `GET /staff/working-hours`. The existing `PUT /staff/working-hours` updates one day; `PUT /staff/working-hours/week` replaces the complete schedule using a `{ "workingHours": [...] }` body. Sending an empty array clears the schedule.
+The response is `201` with `{ "user": { "id", "name", "email", "role" } }` and sets `token`. A duplicate email returns `409`.
+
+### `POST /auth/login`
+
+```json
+{
+  "email": "owner@example.com",
+  "password": "strong-password"
+}
+```
+
+Returns `200` with `{ "message", "user" }` and sets `token`. Invalid credentials return `401`; a deactivated account returns `403`.
+
+### `GET /auth/me`
+
+Requires authentication. Returns the current user ID, name, email, and role.
+
+## Salon discovery
+
+### `GET /salons`
+
+Public. Returns all salons and each salon's services:
+
+```json
+{
+  "salons": [
+    {
+      "id": "uuid",
+      "name": "Example Salon",
+      "address": "123 Example Street",
+      "services": [
+        {
+          "id": "uuid",
+          "name": "Haircut",
+          "description": "Standard cut",
+          "price": "25",
+          "duration": 30
+        }
+      ]
+    }
+  ]
+}
+```
+
+### `GET /salons/:id`
+
+Public. Returns one salon in the same shape under `{ "salon": ... }`. Invalid UUIDs return `400`; unknown salons return `404`.
+
+### `GET /owner/salon`
+
+Owner only. Returns the owner's salon plus its staff and services.
+
+### `PATCH /owner/salon`
+
+Owner only. Provide at least one field:
+
+```json
+{
+  "name": "Updated Salon",
+  "address": "Updated Address"
+}
+```
+
+Fields are optional but at least one must be present. Unknown or out-of-scope salons return `404`.
+
+## Staff management
+
+### `GET /staff`
+
+Owner only. Lists staff assigned to the owner's salon.
+
+### `POST /staff`
+
+Owner only.
+
+```json
+{
+  "name": "Example Stylist",
+  "email": "stylist@example.com",
+  "password": "strong-password"
+}
+```
+
+Returns `201`. Duplicate emails return `409`.
+
+### `GET /staff/:id`
+
+Owner only. Returns the matching staff member and their working hours. Other-salon staff are not visible.
+
+### `PATCH /staff/:id`
+
+Owner only. Provide at least one field:
+
+```json
+{
+  "name": "Updated Name",
+  "email": "updated@example.com",
+  "isActive": false
+}
+```
+
+An inactive staff account cannot log in or authenticate and cannot receive new bookings.
+
+### `DELETE /staff/:id`
+
+Owner only. Soft-deactivates the staff member. The account and reservation history remain available for reporting. Deactivation is also reversible through `PATCH /staff/:id` with `"isActive": true`.
+
+## Services
+
+### `GET /services/:salonId`
+
+Public. Returns services associated with the given salon UUID.
+
+### `POST /owner/services/`
+
+Owner only.
+
+```json
+{
+  "name": "Haircut",
+  "description": "Standard haircut",
+  "duration": 30,
+  "price": 25
+}
+```
+
+`duration` must be a positive integer in minutes. `price` must be a finite non-negative number.
+
+### `PUT /owner/services/:id`
+
+Owner only. Same partial/complete update fields. At least one service field must be present. Updating another owner's service returns `404`.
+
+### `DELETE /owner/services/:id`
+
+Owner only. Deletes a service from the owner's salon. Another owner's service returns `404`.
+
+## Working hours
+
+### `GET /working-hours/:staffId`
+
+Public. Returns an active staff member's schedule ordered by `dayOfWeek`. An inactive or unknown staff member returns `404`.
+
+### `GET /staff/working-hours`
+
+Staff only. Returns the authenticated staff member's complete weekly schedule.
+
+### `PUT /staff/working-hours`
+
+Staff only. Updates or creates one day:
+
+```json
+{
+  "dayOfWeek": 1,
+  "startTime": "09:00",
+  "endTime": "17:00"
+}
+```
+
+### `PUT /staff/working-hours/week`
+
+Staff only. Atomically replaces the complete schedule:
+
+```json
+{
+  "workingHours": [
+    { "dayOfWeek": 1, "startTime": "09:00", "endTime": "17:00" },
+    { "dayOfWeek": 3, "startTime": "10:00", "endTime": "18:00" }
+  ]
+}
+```
+
+Send `{ "workingHours": [] }` to clear the schedule. Duplicate days and invalid ranges return `400`.
+
+`dayOfWeek` is `0` for Sunday through `6` for Saturday. Times use strict `HH:mm` 24-hour UTC values.
+
+## Availability and reservations
+
+### `GET /availability`
+
+Public. Example:
+
+```text
+/availability?staffId=uuid&serviceId=uuid&date=2026-12-01
+```
+
+Returns `{ "date": "2026-12-01", "slots": ["09:00", "09:15"] }`. A past date or no working hours returns an empty `slots` array.
+
+### `POST /reservations`
+
+Client only.
+
+```json
+{
+  "staffId": "staff-uuid",
+  "serviceId": "service-uuid",
+  "date": "2026-12-01",
+  "startTime": "09:15"
+}
+```
+
+The staff, service, salon, UTC date/time, working-hours bounds, grid alignment, past-time rule, and overlapping reservations are checked before creation. Concurrent attempts are guarded with a PostgreSQL advisory lock for the staff member.
+
+### `GET /reservations`
+
+Client only. Lists the authenticated client's reservations.
+
+### `GET /owner/reservations`
+
+Owner only. Lists reservations for services in the owner's salon.
+
+### `GET /staff/reservations`
+
+Staff only. Lists reservations assigned to the authenticated staff member.
+
+The three reservation list routes accept:
+
+```text
+?status=CONFIRMED&sort=desc
+```
+
+`status` is `PENDING`, `CONFIRMED`, `CANCELLED`, or `COMPLETED`. `sort` is `asc` or `desc` and defaults to `asc`.
+
+### `PATCH /reservations/:id/cancel`
+
+Client, owner, or assigned staff may cancel:
+
+- A client can cancel their own future `PENDING` or `CONFIRMED` reservation.
+- An owner can cancel a pending/confirmed reservation in their salon.
+- An assigned staff member can cancel a pending/confirmed reservation assigned to them.
+- `COMPLETED` and `CANCELLED` reservations are terminal and cannot be changed to `CANCELLED`.
+
+### `PATCH /reservations/:id/confirm`
+
+Owner or assigned staff only. Changes `PENDING` to `CONFIRMED`.
+
+### `PATCH /reservations/:id/complete`
+
+Owner or assigned staff only. Changes `CONFIRMED` to `COMPLETED`.
+
+Reservation transitions are limited to:
+
+```text
+PENDING -> CONFIRMED or CANCELLED
+CONFIRMED -> COMPLETED or CANCELLED
+COMPLETED -> no transitions
+CANCELLED -> no transitions
+```
+
+## HTTP and error behavior
+
+Dates and reservation times use UTC semantics:
+
+- `date` is a `YYYY-MM-DD` UTC calendar date.
+- `startTime` is a strict 24-hour `HH:mm` UTC time.
+- Booking slots use 15-minute increments.
+- A service is not eligible for a slot unless the full service duration fits inside staff working hours.
+- Cancelled and completed reservations do not block availability.
+- Past and overlapping intervals are excluded from availability.
+
+The API returns validation failures as:
+
+```json
+{
+  "error": "Validation failed",
+  "details": ["field must be valid"]
+}
+```
+
+Common status codes:
+
+| Status | Meaning |
+| --- | --- |
+| `400` | Invalid payload, date, time, schedule, or slot |
+| `401` | Missing or invalid authentication |
+| `403` | Authenticated, but the role or account state is not permitted |
+| `404` | Resource is unknown or outside the caller's scope |
+| `409` | Duplicate email, slot conflict, or invalid status transition |
+| `500` | Unexpected server error |
+
+Invalid JSON and oversized JSON bodies are handled as `400`. Unexpected server failures are logged and returned as `{ "error": "Internal server error" }`.
 
 ## Getting Started
 
@@ -90,7 +386,7 @@ Create a `.env` file inside `backend/`:
 NODE_ENV=development
 PORT=5000
 
-JWT_SECRET=your-secret-here
+JWT_SECRET=replace-with-a-random-secret-at-least-32-characters
 
 DATABASE_URL=postgresql://user:password@localhost:5432/booking_salon
 
@@ -100,7 +396,8 @@ CLIENT_URL=http://localhost:5173
 ### 3. Run migrations
 
 ```bash
-npx prisma migrate dev
+npx prisma migrate dev     # Local development
+npx prisma migrate deploy  # Existing/deployed database
 ```
 
 ### 4. Start the development server
@@ -142,16 +439,44 @@ Management integration tests cover owner-only staff and service routes, cross-sa
 
 Reservation integration tests cover UTC availability, past and outside-hours bookings, 15-minute slot alignment, overlaps, concurrent duplicate attempts, cancellation, and terminal status transitions.
 
-Invalid request payloads return `400` with a common JSON shape:
+## MCP and n8n integration plan
 
-```json
-{
-  "error": "Validation failed",
-  "details": ["price must be a finite non-negative number"]
-}
+MCP and n8n integrations are planned for the AI automation phase. They should call the guarded API/domain services rather than connect directly to Prisma or insert reservations themselves.
+
+Planned MCP tools:
+
+| Tool | Purpose |
+| --- | --- |
+| `list_salons` | Discover public salons |
+| `list_services` | Discover a salon's services |
+| `check_availability` | Read available UTC slots |
+| `get_staff_schedule` | Read public staff working hours |
+| `book_appointment` | Create a client reservation through the same atomic booking rules |
+| `cancel_appointment` | Cancel an authorized future reservation |
+
+AI and workflow guardrails:
+
+- Use the real availability response; never generate or promise a slot.
+- Require the salon, service, staff member, UTC date, and exact `HH:mm` slot.
+- Present a slot and ask for explicit confirmation before a mutating tool call.
+- Bind booking and cancellation operations to an authenticated client identity.
+- Propagate `400`, `404`, `409`, and auth errors instead of converting failures into success.
+- Recheck availability inside the existing transaction.
+- Keep the PostgreSQL advisory lock and UTC slot rules as the single source of truth.
+- Store n8n credentials outside workflow JSON and use retries only for safe/idempotent reads or replayed mutations.
+- Add audit logs and workflow identifiers for every AI-driven mutation.
+
+n8n workflows should be modeled as:
+
+```text
+Webhook/request validation
+  -> API authentication or secret validation
+  -> MCP/API discovery call
+  -> guardrail confirmation step
+  -> checked booking API/MCP mutation
+  -> verify the returned reservation
+  -> success/error response
 ```
-
-Unexpected server errors are logged by the API and return a generic JSON `500` response.
 
 ## Project Structure
 
@@ -161,14 +486,14 @@ backend/
 │   └── schema.prisma       # Data model & migrations
 │
 ├── src/
-│   ├── routes/             # Auth, staff, services,
-│   │                        # working hours, reservations
+│   ├── app.ts              # Configurable Express app
+│   ├── index.ts            # Server entry point
+│   ├── routes/             # API route modules
+│   ├── middleware/         # Auth, role, and error middleware
 │   │
-│   ├── middleware/         # requireAuth, requireRole
-│   │
-│   ├── lib/                # Shared helpers (Prisma client, etc.)
-│   │
-│   └── index.ts            # App entry point
-│
-└── ...
+│   └── lib/                # Validation, Prisma, and booking helpers
+├── test-support/           # Isolated test database helpers
+├── tests/                  # Unit and integration tests
+├── docker-compose.test.yml # Optional isolated PostgreSQL container
+└── package.json
 ```

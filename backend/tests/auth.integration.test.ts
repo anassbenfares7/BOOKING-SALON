@@ -27,10 +27,16 @@ if (!testDatabaseUrl) throw new Error("TEST_DATABASE_URL is required");
 process.env.TEST_DATABASE_URL = testDatabaseUrl;
 process.env.DATABASE_URL = testDatabaseUrl;
 
-const [{ app }, { testPrisma, cleanTestDatabase }, { reportAssistantToolFailure }] = await Promise.all([
+const [
+  { app },
+  { testPrisma, cleanTestDatabase },
+  { reportAssistantToolFailure },
+  { searchSalonsForAssistant },
+] = await Promise.all([
   import("../src/app.js"),
   import("../test-support/test-database.js"),
   import("../src/routes/assistant.routes.js"),
+  import("../src/routes/salon.routes.js"),
 ]);
 
 let server: Server;
@@ -295,4 +301,59 @@ test("assistant tool failures return safe text and log only correlated error met
   assert.equal(log.event, "assistant.tool_failed");
   assert.equal(log.errorType, "Error");
   assert.equal(log.requestId, "assistant-test-id");
+});
+
+test("assistant salon search applies case-insensitive filtering and bounds the result set", async () => {
+  for (let index = 1; index <= 21; index += 1) {
+    const suffix = String(index).padStart(2, "0");
+    await testPrisma.user.create({
+      data: {
+        name: `Catalog Owner ${suffix}`,
+        email: `assistant-catalog-${suffix}@example.test`,
+        passwordHash: "test-only",
+        role: "OWNER",
+        ownedSalon: {
+          create: {
+            name: `Assistant Catalog ${suffix}`,
+            address: "Test-only address",
+          },
+        },
+      },
+    });
+  }
+
+  const salons = await searchSalonsForAssistant("assistant catalog");
+  assert.equal(salons.length, 20);
+  assert.equal(salons[0]?.name, "Assistant Catalog 01");
+  assert.equal(salons[19]?.name, "Assistant Catalog 20");
+
+  const exactMatch = await searchSalonsForAssistant("catalog 21");
+  assert.deepEqual(exactMatch.map((salon) => salon.name), ["Assistant Catalog 21"]);
+
+  const targetSalon = await testPrisma.salon.findFirstOrThrow({
+    where: { name: "Assistant Catalog 21" },
+    select: { id: true },
+  });
+  await Promise.all([
+    testPrisma.service.create({
+      data: { salonId: targetSalon.id, name: "Searchable Balayage", price: 30, duration: 45 },
+    }),
+    testPrisma.user.create({
+      data: {
+        name: "Searchable Stylist",
+        email: "assistant-searchable-stylist@example.test",
+        passwordHash: "test-only",
+        role: "STAFF",
+        salonId: targetSalon.id,
+      },
+    }),
+  ]);
+
+  const serviceMatch = await searchSalonsForAssistant("balayage");
+  assert.equal(serviceMatch[0]?.name, "Assistant Catalog 21");
+  assert.equal(serviceMatch[0]?.services[0]?.name, "Searchable Balayage");
+
+  const staffMatch = await searchSalonsForAssistant("searchable stylist");
+  assert.equal(staffMatch[0]?.name, "Assistant Catalog 21");
+  assert.equal(staffMatch[0]?.staff[0]?.name, "Searchable Stylist");
 });

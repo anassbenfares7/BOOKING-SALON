@@ -3,7 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { readEnvironment } from "../config/env.js";
 import { findAvailableSlots } from "./reservations.routes.js";
-import { listPublicSalons } from "./salon.routes.js";
+import { searchSalonsForAssistant } from "./salon.routes.js";
 import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
 import { requireRole } from "../middleware/role.middleware.js";
@@ -101,17 +101,9 @@ async function runTool(name: string, rawArgs: Record<string, unknown>) {
   if (name === "list_salons") {
     const args = listSalonsInput.safeParse(rawArgs);
     if (!args.success) return { error: "Search input is invalid." };
-    const query = args.data.query?.toLowerCase();
-    const salons = await listPublicSalons();
-    const filtered = query
-      ? salons.filter((salon) =>
-        salon.name.toLowerCase().includes(query) ||
-        salon.services.some((service) => service.name.toLowerCase().includes(query)) ||
-        salon.staff.some((staff) => staff.name.toLowerCase().includes(query))
-      )
-      : salons;
+    const salons = await searchSalonsForAssistant(args.data.query);
     return {
-      salons: filtered.slice(0, 20).map((salon) => ({
+      salons: salons.map((salon) => ({
         ...salon,
         services: salon.services.map((service) => ({ ...service, price: String(service.price) })),
       })),

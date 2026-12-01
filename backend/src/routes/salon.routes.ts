@@ -23,10 +23,53 @@ const publicSalonSelect = {
   },
 } satisfies Prisma.SalonSelect;
 
+const assistantSalonSelect = {
+  id: true,
+  name: true,
+  address: true,
+  staff: {
+    where: { role: "STAFF", isActive: true },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true },
+  },
+  services: {
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    select: { id: true, name: true, description: true, price: true, duration: true },
+  },
+} satisfies Prisma.SalonSelect;
+
 export async function listPublicSalons() {
   return prisma.salon.findMany({
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: publicSalonSelect,
+  });
+}
+
+export async function searchSalonsForAssistant(query?: string) {
+  const searchTerm = query?.trim();
+  return prisma.salon.findMany({
+    ...(searchTerm
+      ? {
+          where: {
+          OR: [
+            { name: { contains: searchTerm, mode: "insensitive" } },
+            { services: { some: { name: { contains: searchTerm, mode: "insensitive" } } } },
+            {
+              staff: {
+                some: {
+                  role: "STAFF",
+                  isActive: true,
+                  name: { contains: searchTerm, mode: "insensitive" },
+                },
+              },
+            },
+          ],
+          },
+        }
+      : {}),
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    take: 20,
+    select: assistantSalonSelect,
   });
 }
 

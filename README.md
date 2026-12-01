@@ -417,6 +417,28 @@ npx prisma migrate dev     # Local development
 npx prisma migrate deploy  # Existing/deployed database
 ```
 
+### Database backup and restore
+
+Install PostgreSQL client tools matching the database major version or newer. Run backups from a trusted administrative shell with `DATABASE_URL` supplied through a secret-aware environment; do not paste it into commands, commit it, or run these commands on a shared machine.
+
+```powershell
+$backupFile = Join-Path $env:TEMP ("booking-salon-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".dump")
+pg_dump --format=custom --no-owner --no-acl --file $backupFile $env:DATABASE_URL
+pg_restore --list $backupFile
+```
+
+Encrypt the backup and store it outside the application host in access-controlled storage. Do not commit backup files. Schedule and monitor backups according to the required recovery point objective, and periodically test restores.
+
+To restore, create a **new, empty** PostgreSQL database and provide its connection URI as `RESTORE_DATABASE_URL` in the trusted shell. Never restore over the active production database. From `backend/`, restore the dump and apply any migrations added after the backup:
+
+```powershell
+pg_restore --exit-on-error --no-owner --no-acl --dbname $env:RESTORE_DATABASE_URL $backupFile
+$env:DATABASE_URL = $env:RESTORE_DATABASE_URL
+npm run migrate:deploy
+```
+
+Validate the restored application against the new database, including `GET /health/ready` and representative booking workflows, before changing the deployed API's database configuration. Keep the previous database intact until validation and cutover are complete.
+
 ### 4. Start the development server
 
 ```bash

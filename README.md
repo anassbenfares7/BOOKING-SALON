@@ -461,9 +461,9 @@ npm run migrate:deploy # Apply committed migrations to the configured database
 npm start         # Start the compiled production server
 ```
 
-The test suite uses Node's built-in test runner with `tsx` to execute TypeScript tests. The configuration tests do not require a running database.
+The test suite uses Node's built-in test runner with `tsx` to execute TypeScript tests. The configuration tests do not connect to a database. The full `npm test` command preloads `.env.test` before application modules and disables external Gemini calls; it refuses database URLs whose database name does not end in `_test`. To run only the configuration tests without `.env.test`, use `node --import tsx --test tests/env.test.ts` from `backend/`.
 
-For database integration tests, copy `backend/.env.test.example` to `backend/.env.test`, replace the local test password, and keep `.env.test` untracked. Docker Compose must be available.
+Before running `npm test`, copy `backend/.env.test.example` to `backend/.env.test`, replace the local test password, and keep `.env.test` untracked. Docker Compose is required only for the `test:db:setup` helper; an already-running isolated PostgreSQL test database can be used by configuring `.env.test`.
 
 ```bash
 cd backend

@@ -56,11 +56,24 @@ export function readEnvironment(): Environment {
     }
   }
 
+  const databaseUrl = readRequired("DATABASE_URL");
+  if (nodeEnv === "test") {
+    let databaseName: string;
+    try {
+      databaseName = new URL(databaseUrl).pathname.replace(/^\/+/, "");
+    } catch {
+      throw new Error("DATABASE_URL must be a valid PostgreSQL URL in test mode");
+    }
+    if (!databaseName.endsWith("_test")) {
+      throw new Error("Test DATABASE_URL database name must end with _test");
+    }
+  }
+
   return {
     NODE_ENV: nodeEnv as Environment["NODE_ENV"],
     PORT: port,
     JWT_SECRET: jwtSecret,
-    DATABASE_URL: readRequired("DATABASE_URL"),
+    DATABASE_URL: databaseUrl,
     CLIENT_URL: clientUrl,
     GEMINI_API_KEY: process.env.GEMINI_API_KEY?.trim() || undefined,
     GEMINI_MODEL: process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite",

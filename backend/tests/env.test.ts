@@ -42,7 +42,7 @@ test("loads validated configuration", () => {
   process.env.NODE_ENV = "test";
   process.env.PORT = "5050";
   process.env.JWT_SECRET = "a".repeat(32);
-  process.env.DATABASE_URL = "postgresql://localhost/booking_salon";
+  process.env.DATABASE_URL = "postgresql://localhost/booking_salon_test";
   process.env.CLIENT_URL = "http://localhost:5173";
   delete process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_MODEL;
@@ -51,11 +51,19 @@ test("loads validated configuration", () => {
     NODE_ENV: "test",
     PORT: 5050,
     JWT_SECRET: "a".repeat(32),
-    DATABASE_URL: "postgresql://localhost/booking_salon",
+    DATABASE_URL: "postgresql://localhost/booking_salon_test",
     CLIENT_URL: "http://localhost:5173",
     GEMINI_API_KEY: undefined,
     GEMINI_MODEL: "gemini-3.5-flash-lite",
   });
+});
+
+test("rejects a non-test database in test mode", () => {
+  process.env.NODE_ENV = "test";
+  process.env.JWT_SECRET = "a".repeat(32);
+  process.env.DATABASE_URL = "postgresql://localhost/booking_salon";
+
+  assert.throws(() => readEnvironment(), /database name must end with _test/);
 });
 
 test("requires a secure exact frontend origin in production", () => {

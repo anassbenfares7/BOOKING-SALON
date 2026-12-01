@@ -34,21 +34,29 @@ model Salon {
 }
 
 model User {
-  id                 String         @id @default(uuid())
-  name               String
-  email              String         @unique
-  passwordHash       String
-  role               Role
-  isActive           Boolean        @default(true)
-  salonId            String?
-  salon              Salon?         @relation("SalonStaff", fields: [salonId], references: [id])
-  ownedSalon         Salon?         @relation("SalonOwner")
-  workingHours       WorkingHours[]
-  clientReservations Reservation[]  @relation("ClientReservations")
-  staffReservations  Reservation[]  @relation("StaffReservations")
-  createdAt          DateTime       @default(now())
+  id                    String                 @id @default(uuid())
+  name                  String
+  email                 String                 @unique
+  passwordHash          String
+  role                  Role
+  isActive              Boolean                @default(true)
+  salonId               String?
+  salon                 Salon?                 @relation("SalonStaff", fields: [salonId], references: [id])
+  ownedSalon            Salon?                 @relation("SalonOwner")
+  workingHours          WorkingHours[]
+  clientReservations    Reservation[]          @relation("ClientReservations")
+  staffReservations     Reservation[]          @relation("StaffReservations")
+  assistantRequestLimit AssistantRequestLimit?
+  createdAt             DateTime               @default(now())
 
   @@index([salonId, role, isActive])
+}
+
+model AssistantRequestLimit {
+  userId          String   @id
+  windowStartedAt DateTime
+  requestCount    Int
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Service {

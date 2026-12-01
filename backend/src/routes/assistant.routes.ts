@@ -9,6 +9,7 @@ import { requireAuth } from "../middleware/auth.middleware.js";
 import { requireRole } from "../middleware/role.middleware.js";
 import { sendValidationError } from "../lib/http.js";
 import { getErrorType, logError } from "../lib/logger.js";
+import { ASSISTANT_REQUESTS_PER_MINUTE, consumeAssistantRequest } from "../lib/assistant-rate-limit.js";
 
 const router = Router();
 const env = readEnvironment();
@@ -176,10 +177,6 @@ async function runTool(name: string, rawArgs: Record<string, unknown>) {
 }
 
 router.post("/assistant/chat", requireAuth, requireRole("CLIENT"), async (req, res) => {
-  if (!env.GEMINI_API_KEY) {
-    return res.status(503).json({ error: "The assistant is not configured. Set GEMINI_API_KEY on the backend." });
-  }
-
   const validation = messagesSchema.safeParse(req.body);
   if (!validation.success) {
     return sendValidationError(res, validation.error.issues.map((issue) => issue.message));
@@ -187,6 +184,20 @@ router.post("/assistant/chat", requireAuth, requireRole("CLIENT"), async (req, r
   const messages = validation.data.messages;
   if (messages[messages.length - 1]?.role !== "user") {
     return sendValidationError(res, ["The last conversation message must be from the user"]);
+  }
+
+  if (!req.userId) return res.status(401).json({ error: "Not authenticated" });
+  const rateLimit = await consumeAssistantRequest(req.userId);
+  res.setHeader("RateLimit-Limit", String(ASSISTANT_REQUESTS_PER_MINUTE));
+  res.setHeader("RateLimit-Remaining", String(rateLimit.remaining));
+  res.setHeader("RateLimit-Reset", String(rateLimit.retryAfterSeconds));
+  if (!rateLimit.allowed) {
+    res.setHeader("Retry-After", String(rateLimit.retryAfterSeconds));
+    return res.status(429).json({ error: "Assistant request limit reached. Please try again later." });
+  }
+
+  if (!env.GEMINI_API_KEY) {
+    return res.status(503).json({ error: "The assistant is not configured. Set GEMINI_API_KEY on the backend." });
   }
 
   const contents: Content[] = messages.map((message) => ({

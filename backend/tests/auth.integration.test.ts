@@ -32,11 +32,13 @@ const [
   { testPrisma, cleanTestDatabase },
   { AssistantRequestTimeoutError, reportAssistantToolFailure, withAssistantDeadline },
   { searchSalonsForAssistant },
+  { consumeAssistantRequest },
 ] = await Promise.all([
   import("../src/app.js"),
   import("../test-support/test-database.js"),
   import("../src/routes/assistant.routes.js"),
   import("../src/routes/salon.routes.js"),
+  import("../src/lib/assistant-rate-limit.js"),
 ]);
 
 let server: Server;
@@ -311,6 +313,52 @@ test("assistant deadline aborts its model request and surfaces a timeout error",
     })),
     AssistantRequestTimeoutError
   );
+});
+
+test("assistant rate limit allows ten concurrent requests and rejects the rest", async () => {
+  const user = await testPrisma.user.create({
+    data: {
+      name: "Rate Limit Client",
+      email: "assistant-rate-limit@example.test",
+      passwordHash: "test-only",
+      role: "CLIENT",
+    },
+  });
+
+  const results = await Promise.all(
+    Array.from({ length: 12 }, () => consumeAssistantRequest(user.id))
+  );
+  const allowed = results.filter((result) => result.allowed);
+  const rejected = results.filter((result) => !result.allowed);
+
+  assert.equal(allowed.length, 10);
+  assert.equal(rejected.length, 2);
+  assert.ok(rejected.every((result) => result.remaining === 0 && result.retryAfterSeconds > 0));
+});
+
+test("assistant chat returns 429 and Retry-After after the client limit is reached", async () => {
+  const client = await request("/auth/register", {
+    method: "POST",
+    body: {
+      name: "Rate Limit Route Client",
+      email: "assistant-rate-limit-route@example.test",
+      password: "test-password",
+      role: "CLIENT",
+    },
+  });
+  assert.equal(client.status, 201);
+
+  await Promise.all(Array.from({ length: 10 }, () => consumeAssistantRequest(client.body.user.id)));
+  const limited = await request("/assistant/chat", {
+    method: "POST",
+    cookie: client.cookie,
+    body: { messages: [{ role: "user", text: "Find a haircut" }] },
+  });
+
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get("ratelimit-limit"), "10");
+  assert.equal(limited.headers.get("ratelimit-remaining"), "0");
+  assert.ok(Number(limited.headers.get("retry-after")) > 0);
 });
 
 test("assistant salon search applies case-insensitive filtering and bounds the result set", async () => {

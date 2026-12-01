@@ -505,6 +505,8 @@ Authentication uses an `HttpOnly`, `SameSite=Lax` cookie. The production fronten
 
 The authenticated client page, **Ask Serein**, uses `POST /assistant/chat`. Configure `GEMINI_API_KEY` in the untracked `backend/.env`; `GEMINI_MODEL` is optional and defaults to `gemini-3.5-flash-lite`. Without a key, the API reports `503` and the rest of the app continues to work.
 
+Each authenticated client is limited to 10 assistant requests per minute. The PostgreSQL-backed counter is atomic and shared across API instances; excess requests receive `429` with a `Retry-After` header.
+
 Gemini can discover public salons and check real availability. The assistant's model-call sequence has a 30-second deadline and returns `504` if it times out. It can prepare a proposal for a verified slot, but it cannot create or cancel reservations. The client must review the proposal and use the separate confirmation action, which submits through the normal client-authenticated booking API with an idempotency key. Do not send personal, confidential, or sensitive information to the model. Review Google AI Studio's current free-tier and data-use terms before using it with real customer data.
 
 ## MCP server

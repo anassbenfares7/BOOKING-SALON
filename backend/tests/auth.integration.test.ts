@@ -27,9 +27,10 @@ if (!testDatabaseUrl) throw new Error("TEST_DATABASE_URL is required");
 process.env.TEST_DATABASE_URL = testDatabaseUrl;
 process.env.DATABASE_URL = testDatabaseUrl;
 
-const [{ app }, { testPrisma, cleanTestDatabase }] = await Promise.all([
+const [{ app }, { testPrisma, cleanTestDatabase }, { reportAssistantToolFailure }] = await Promise.all([
   import("../src/app.js"),
   import("../test-support/test-database.js"),
+  import("../src/routes/assistant.routes.js"),
 ]);
 
 let server: Server;
@@ -271,4 +272,27 @@ test("unexpected errors log structured metadata without exposing error details",
   assert.equal(log.event, "api.unhandled_error");
   assert.equal(log.errorType, "Error");
   assert.equal(log.requestId, response.headers.get("x-request-id"));
+});
+
+test("assistant tool failures return safe text and log only correlated error metadata", () => {
+  const originalWrite = process.stderr.write.bind(process.stderr);
+  let logOutput = "";
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    logOutput += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
+    return true;
+  }) as typeof process.stderr.write;
+
+  let result: ReturnType<typeof reportAssistantToolFailure>;
+  try {
+    result = reportAssistantToolFailure(new Error("database URL contains sensitive details"), "assistant-test-id");
+  } finally {
+    process.stderr.write = originalWrite;
+  }
+
+  assert.equal(result.error.includes("database URL"), false);
+  assert.equal(logOutput.includes("database URL contains sensitive details"), false);
+  const log = JSON.parse(logOutput) as Record<string, unknown>;
+  assert.equal(log.event, "assistant.tool_failed");
+  assert.equal(log.errorType, "Error");
+  assert.equal(log.requestId, "assistant-test-id");
 });

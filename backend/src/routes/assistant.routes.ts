@@ -8,6 +8,7 @@ import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
 import { requireRole } from "../middleware/role.middleware.js";
 import { sendValidationError } from "../lib/http.js";
+import { getErrorType, logError } from "../lib/logger.js";
 
 const router = Router();
 const env = readEnvironment();
@@ -90,6 +91,11 @@ const systemInstruction = [
   "Never claim an appointment is booked. A client must review the proposal and click the separate confirmation button.",
   "Do not ask for or send personal details such as names, phone numbers, or email addresses.",
 ].join(" ");
+
+export function reportAssistantToolFailure(error: unknown, requestId: string) {
+  logError("assistant.tool_failed", { requestId, errorType: getErrorType(error) });
+  return { error: "The assistant couldn't complete that lookup. Please try again or use the booking form." };
+}
 
 async function runTool(name: string, rawArgs: Record<string, unknown>) {
   if (name === "list_salons") {
@@ -204,7 +210,8 @@ router.post("/assistant/chat", requireAuth, requireRole("CLIENT"), async (req, r
       try {
         result = await runTool(call.name, call.args ?? {});
       } catch (error) {
-        result = { error: error instanceof Error ? error.message : "The requested tool failed." };
+        const requestId = typeof res.locals.requestId === "string" ? res.locals.requestId : "unavailable";
+        result = reportAssistantToolFailure(error, requestId);
       }
       if (call.name === "prepare_booking" && result.available === true && result.proposal) {
         pendingBooking = result.proposal as BookingProposal;

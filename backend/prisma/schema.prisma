@@ -29,6 +29,8 @@ model Salon {
   staff     User[]    @relation("SalonStaff")
   services  Service[]
   createdAt DateTime  @default(now())
+
+  @@index([name, id])
 }
 
 model User {
@@ -45,6 +47,8 @@ model User {
   clientReservations Reservation[]  @relation("ClientReservations")
   staffReservations  Reservation[]  @relation("StaffReservations")
   createdAt          DateTime       @default(now())
+
+  @@index([salonId, role, isActive])
 }
 
 model Service {
@@ -57,6 +61,8 @@ model Service {
   duration     Int
   reservations Reservation[]
   createdAt    DateTime      @default(now())
+
+  @@index([salonId, name])
 }
 
 model WorkingHours {
@@ -86,4 +92,8 @@ model Reservation {
   createdAt      DateTime          @default(now())
 
   @@unique([clientId, idempotencyKey])
+  @@index([staffId, date, status])
+  @@index([clientId, date, startTime])
+  @@index([staffId, date, startTime])
+  @@index([serviceId, date, startTime])
 }

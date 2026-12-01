@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "mcp": "tsx src/mcp/server.ts",
+    "start": "node dist/index.js",
     "build": "tsc -p tsconfig.json",
+    "migrate:deploy": "prisma migrate deploy --schema prisma/schema.prisma",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --import tsx --test --test-concurrency=1 tests/env.test.ts tests/validation.test.ts tests/booking-availability.test.ts tests/auth.integration.test.ts tests/management.integration.test.ts tests/reservation.integration.test.ts tests/mcp.test.ts",
     "test:db:setup": "tsx scripts/setup-test-db.ts",
@@ -20,13 +22,14 @@
   "dependencies": {
     "@google/genai": "^3.6.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@prisma/adapter-pg": "^7.10.0",
-    "@prisma/client": "^7.10.0",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
-    "express": "^5.2.1",
+    "express": "^5.3.0",
+    "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
     "zod": "^4.6.7"
   },
@@ -37,8 +40,11 @@
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.5.1",
-    "prisma": "^7.10.0",
+    "prisma": "^7.10.1",
     "tsx": "^4.23.13",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "effect": "3.22.5"
   }
 }

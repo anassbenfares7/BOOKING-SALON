@@ -16,8 +16,8 @@ const testEnvironment = parse(readFileSync(envTestPath));
 process.env.NODE_ENV = "test";
 process.env.JWT_SECRET = "integration-test-secret-that-is-at-least-32-characters";
 process.env.PORT = "5050";
-delete process.env.GEMINI_API_KEY;
-delete process.env.GEMINI_MODEL;
+process.env.GEMINI_API_KEY = "";
+process.env.GEMINI_MODEL = "";
 const testDatabaseUrl =
   process.env.TEST_DATABASE_URL ??
   testEnvironment.TEST_DATABASE_URL?.replace(":5433/", ":5432/");
@@ -71,6 +71,7 @@ async function request(
     status: response.status,
     body: await response.json(),
     cookie: setCookie?.split(";")[0],
+    headers: response.headers,
   };
 }
 
@@ -211,4 +212,16 @@ test("auth/me rejects missing cookies and role-protected routes enforce roles", 
   });
   assert.equal(logout.status, 200);
   assert.equal(logout.body.message, "Logged out successfully");
+});
+
+test("health endpoints report liveness and database readiness without authentication", async () => {
+  const live = await request("/health/live");
+  assert.equal(live.status, 200);
+  assert.deepEqual(live.body, { status: "live" });
+  assert.equal(live.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(live.headers.get("x-frame-options"), "SAMEORIGIN");
+
+  const ready = await request("/health/ready");
+  assert.equal(ready.status, 200);
+  assert.deepEqual(ready.body, { status: "ready" });
 });

@@ -57,3 +57,21 @@ test("loads validated configuration", () => {
     GEMINI_MODEL: "gemini-3.5-flash-lite",
   });
 });
+
+test("requires a secure exact frontend origin in production", () => {
+  process.env.NODE_ENV = "production";
+  process.env.PORT = "5050";
+  process.env.JWT_SECRET = "a".repeat(32);
+  process.env.DATABASE_URL = "postgresql://localhost/booking_salon";
+  delete process.env.CLIENT_URL;
+  assert.throws(() => readEnvironment(), /CLIENT_URL is required in production/);
+
+  process.env.CLIENT_URL = "http://portfolio.example";
+  assert.throws(() => readEnvironment(), /valid HTTPS origin/);
+
+  process.env.CLIENT_URL = "https://portfolio.example/dashboard";
+  assert.throws(() => readEnvironment(), /valid HTTPS origin/);
+
+  process.env.CLIENT_URL = "https://portfolio.example";
+  assert.equal(readEnvironment().CLIENT_URL, "https://portfolio.example");
+});

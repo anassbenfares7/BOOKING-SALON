@@ -34,12 +34,34 @@ export function readEnvironment(): Environment {
     throw new Error("PORT must be a valid port number");
   }
 
+  const clientUrl = process.env.CLIENT_URL?.trim() || undefined;
+  if (nodeEnv === "production") {
+    if (!clientUrl) {
+      throw new Error("CLIENT_URL is required in production");
+    }
+
+    let parsedClientUrl: URL;
+    try {
+      parsedClientUrl = new URL(clientUrl);
+    } catch {
+      throw new Error("CLIENT_URL must be a valid HTTPS origin in production");
+    }
+    if (
+      parsedClientUrl.protocol !== "https:" ||
+      parsedClientUrl.origin !== clientUrl.replace(/\/$/, "") ||
+      parsedClientUrl.username ||
+      parsedClientUrl.password
+    ) {
+      throw new Error("CLIENT_URL must be a valid HTTPS origin in production");
+    }
+  }
+
   return {
     NODE_ENV: nodeEnv as Environment["NODE_ENV"],
     PORT: port,
     JWT_SECRET: jwtSecret,
     DATABASE_URL: readRequired("DATABASE_URL"),
-    CLIENT_URL: process.env.CLIENT_URL?.trim() || undefined,
+    CLIENT_URL: clientUrl,
     GEMINI_API_KEY: process.env.GEMINI_API_KEY?.trim() || undefined,
     GEMINI_MODEL: process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite",
   };

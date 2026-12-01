@@ -60,6 +60,8 @@ Full schema: [`backend/prisma/schema.prisma`](backend/prisma/schema.prisma)
 | `PATCH` | `/reservations/:id/confirm` | Owner/Staff |
 | `PATCH` | `/reservations/:id/complete`| Owner/Staff |
 | `POST` | `/assistant/chat` | Client |
+| `GET` | `/health/live` | Public |
+| `GET` | `/health/ready` | Public |
 |   `GET`  | `/`                       |     Public    |
 
 ## Authentication
@@ -379,6 +381,11 @@ Common status codes:
 
 Invalid JSON and oversized JSON bodies are handled as `400`. Unexpected server failures are logged and returned as `{ "error": "Internal server error" }`.
 
+### Health and shutdown
+
+`GET /health/live` returns `200` while the API process is serving requests. `GET /health/ready` returns `200` only when PostgreSQL responds to a query, otherwise `503`; use readiness for deployment health checks. The production server handles `SIGINT` and `SIGTERM` by stopping new HTTP requests and disconnecting Prisma, with a bounded shutdown timeout.
+Express sends standard security headers through Helmet.
+
 ## Getting Started
 
 ### 1. Install dependencies
@@ -428,6 +435,8 @@ Run these commands from `backend/`:
 npm test          # Run the automated tests
 npm run typecheck # Check TypeScript without generating output
 npm run build     # Compile the backend into backend/dist/
+npm run migrate:deploy # Apply committed migrations to the configured database
+npm start         # Start the compiled production server
 ```
 
 The test suite uses Node's built-in test runner with `tsx` to execute TypeScript tests. The configuration tests do not require a running database.
@@ -466,7 +475,7 @@ npm run build
 npm run lint
 ```
 
-Vite runs at `http://localhost:5173` by default. The API's development CORS setting allows the local client origin. In production, set the backend `CLIENT_URL` to the exact frontend origin and set `VITE_API_URL` to the HTTPS API URL.
+Vite runs at `http://localhost:5173` by default. The API's development CORS setting allows the local client origin. In production, `CLIENT_URL` must be the exact HTTPS frontend origin without a path; set `VITE_API_URL` to the HTTPS API URL.
 
 ## Gemini booking assistant
 

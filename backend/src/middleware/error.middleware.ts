@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler } from "express";
+import { getErrorType, logError } from "../lib/logger.js";
 
 export class ApiError extends Error {
   constructor(
@@ -10,7 +11,7 @@ export class ApiError extends Error {
   }
 }
 
-export const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
+export const errorHandler: ErrorRequestHandler = (error, req, res, next) => {
   if (res.headersSent) {
     next(error);
     return;
@@ -31,6 +32,12 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
     return;
   }
 
-  console.error("Unhandled API error", error);
+  const requestId = typeof res.locals.requestId === "string" ? res.locals.requestId : "unavailable";
+  logError("api.unhandled_error", {
+    requestId,
+    method: req.method,
+    path: req.path,
+    errorType: getErrorType(error),
+  });
   res.status(500).json({ error: "Internal server error" });
 };

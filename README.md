@@ -383,7 +383,7 @@ Invalid JSON and oversized JSON bodies are handled as `400`. Unexpected server f
 
 ### Health and shutdown
 
-`GET /health/live` returns `200` while the API process is serving requests. `GET /health/ready` returns `200` only when PostgreSQL responds to a query, otherwise `503`; use readiness for deployment health checks. The production server handles `SIGINT` and `SIGTERM` by stopping new HTTP requests and disconnecting Prisma, with a bounded shutdown timeout.
+`GET /health/live` returns `200` while the API process is serving requests. `GET /health/ready` returns `200` only when PostgreSQL responds to a query, otherwise `503`; use readiness for deployment health checks. Responses include an `X-Request-ID` for correlating failures. API operational events are emitted as structured JSON without raw exception messages or request credentials. The production server handles `SIGINT` and `SIGTERM` by stopping new HTTP requests and disconnecting Prisma, with a bounded shutdown timeout.
 Express sends standard security headers through Helmet.
 
 ## Getting Started

@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "dotenv";
+import express from "express";
 import { after, before, beforeEach, test } from "node:test";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
+import { errorHandler } from "../src/middleware/error.middleware.js";
 
 const backendDirectory = resolve(process.cwd());
 const envTestPath = resolve(backendDirectory, ".env.test");
@@ -218,10 +220,55 @@ test("health endpoints report liveness and database readiness without authentica
   const live = await request("/health/live");
   assert.equal(live.status, 200);
   assert.deepEqual(live.body, { status: "live" });
+  assert.match(live.headers.get("x-request-id") ?? "", /^[0-9a-f-]{36}$/i);
   assert.equal(live.headers.get("x-content-type-options"), "nosniff");
   assert.equal(live.headers.get("x-frame-options"), "SAMEORIGIN");
 
   const ready = await request("/health/ready");
   assert.equal(ready.status, 200);
   assert.deepEqual(ready.body, { status: "ready" });
+});
+
+test("unexpected errors log structured metadata without exposing error details", async () => {
+  const errorApp = express();
+  errorApp.use((_req, res, next) => {
+    res.locals.requestId = "test-request-id";
+    res.setHeader("X-Request-ID", "test-request-id");
+    next();
+  });
+  errorApp.get("/failure", (_req, _res, next) => {
+    next(new Error("sensitive diagnostic detail"));
+  });
+  errorApp.use(errorHandler);
+
+  const errorServer = errorApp.listen(0, "127.0.0.1");
+  await new Promise<void>((resolveListening, rejectListening) => {
+    errorServer.once("listening", resolveListening);
+    errorServer.once("error", rejectListening);
+  });
+  const address = errorServer.address() as AddressInfo;
+  const originalWrite = process.stderr.write.bind(process.stderr);
+  let logOutput = "";
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    logOutput += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
+    return true;
+  }) as typeof process.stderr.write;
+
+  let response: Response;
+  try {
+    response = await fetch(`http://127.0.0.1:${address.port}/failure`);
+  } finally {
+    process.stderr.write = originalWrite;
+    await new Promise<void>((resolveClosed, rejectClosed) => {
+      errorServer.close((error) => error ? rejectClosed(error) : resolveClosed());
+    });
+  }
+
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { error: "Internal server error" });
+  assert.equal(logOutput.includes("sensitive diagnostic detail"), false);
+  const log = JSON.parse(logOutput) as Record<string, unknown>;
+  assert.equal(log.event, "api.unhandled_error");
+  assert.equal(log.errorType, "Error");
+  assert.equal(log.requestId, response.headers.get("x-request-id"));
 });

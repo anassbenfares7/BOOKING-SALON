@@ -1,5 +1,5 @@
 import { GoogleGenAI, FunctionCallingConfigMode, Type, type Content, type Tool } from "@google/genai";
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { z } from "zod";
 import { readEnvironment } from "../config/env.js";
 import { findAvailableSlots } from "./reservations.routes.js";
@@ -97,6 +97,30 @@ export function reportAssistantToolFailure(error: unknown, requestId: string) {
   return { error: "The assistant couldn't complete that lookup. Please try again or use the booking form." };
 }
 
+export class AssistantRequestTimeoutError extends Error {
+  constructor() {
+    super("Assistant request timed out");
+    this.name = "AssistantRequestTimeoutError";
+  }
+}
+
+export async function withAssistantDeadline<T>(
+  signal: AbortSignal,
+  request: (signal: AbortSignal) => Promise<T>
+): Promise<T> {
+  try {
+    return await request(signal);
+  } catch (error) {
+    if (signal.aborted) throw new AssistantRequestTimeoutError();
+    throw error;
+  }
+}
+
+function sendAssistantTimeout(res: Response, requestId: string) {
+  logError("assistant.request_timed_out", { requestId });
+  return res.status(504).json({ error: "The assistant timed out. Please try again." });
+}
+
 async function runTool(name: string, rawArgs: Record<string, unknown>) {
   if (name === "list_salons") {
     const args = listSalonsInput.safeParse(rawArgs);
@@ -171,19 +195,32 @@ router.post("/assistant/chat", requireAuth, requireRole("CLIENT"), async (req, r
   }));
   const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
   let pendingBooking: BookingProposal | null = null;
+  const requestId = typeof res.locals.requestId === "string" ? res.locals.requestId : "unavailable";
+  const requestDeadline = AbortSignal.timeout(30_000);
 
   for (let turn = 0; turn < 4; turn += 1) {
-    const response = await ai.models.generateContent({
-      model: env.GEMINI_MODEL,
-      contents,
-      config: {
-        systemInstruction,
-        tools,
-        toolConfig: { functionCallingConfig: { mode: FunctionCallingConfigMode.AUTO } },
-        temperature: 0.2,
-        maxOutputTokens: 600,
-      },
-    });
+    let response;
+    try {
+      response = await withAssistantDeadline(requestDeadline, (signal) =>
+        ai.models.generateContent({
+          model: env.GEMINI_MODEL,
+          contents,
+          config: {
+            systemInstruction,
+            tools,
+            toolConfig: { functionCallingConfig: { mode: FunctionCallingConfigMode.AUTO } },
+            temperature: 0.2,
+            maxOutputTokens: 600,
+            abortSignal: signal,
+          },
+        })
+      );
+    } catch (error) {
+      if (error instanceof AssistantRequestTimeoutError) {
+        return sendAssistantTimeout(res, requestId);
+      }
+      throw error;
+    }
 
     const functionCalls = response.functionCalls ?? [];
     if (functionCalls.length === 0) {
@@ -213,6 +250,7 @@ router.post("/assistant/chat", requireAuth, requireRole("CLIENT"), async (req, r
         parts: [{ functionResponse: { name: call.name, response: result } }],
       });
     }
+    if (requestDeadline.aborted) return sendAssistantTimeout(res, requestId);
   }
 
   return res.status(502).json({ error: "The assistant could not finish its tool sequence. Please try again." });

@@ -23,21 +23,6 @@ const publicSalonSelect = {
   },
 } satisfies Prisma.SalonSelect;
 
-const assistantSalonSelect = {
-  id: true,
-  name: true,
-  address: true,
-  staff: {
-    where: { role: "STAFF", isActive: true },
-    orderBy: { name: "asc" },
-    select: { id: true, name: true },
-  },
-  services: {
-    orderBy: [{ name: "asc" }, { id: "asc" }],
-    select: { id: true, name: true, description: true, price: true, duration: true },
-  },
-} satisfies Prisma.SalonSelect;
-
 export async function listPublicSalons() {
   return prisma.salon.findMany({
     orderBy: [{ name: "asc" }, { id: "asc" }],
@@ -47,29 +32,29 @@ export async function listPublicSalons() {
 
 export async function searchSalonsForAssistant(query?: string) {
   const searchTerm = query?.trim();
-  return prisma.salon.findMany({
-    ...(searchTerm
-      ? {
-          where: {
-          OR: [
-            { name: { contains: searchTerm, mode: "insensitive" } },
-            { services: { some: { name: { contains: searchTerm, mode: "insensitive" } } } },
-            {
-              staff: {
-                some: {
-                  role: "STAFF",
-                  isActive: true,
-                  name: { contains: searchTerm, mode: "insensitive" },
-                },
+  const where: Prisma.SalonWhereInput | undefined = searchTerm
+    ? {
+        OR: [
+          { name: { contains: searchTerm, mode: "insensitive" } },
+          { services: { some: { name: { contains: searchTerm, mode: "insensitive" } } } },
+          {
+            staff: {
+              some: {
+                role: "STAFF",
+                isActive: true,
+                name: { contains: searchTerm, mode: "insensitive" },
               },
             },
-          ],
           },
-        }
-      : {}),
+        ],
+      }
+    : undefined;
+
+  return prisma.salon.findMany({
+    ...(where ? { where } : {}),
     orderBy: [{ name: "asc" }, { id: "asc" }],
     take: 20,
-    select: assistantSalonSelect,
+    select: publicSalonSelect,
   });
 }
 

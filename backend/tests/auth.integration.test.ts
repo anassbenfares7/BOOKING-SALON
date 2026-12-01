@@ -30,7 +30,7 @@ process.env.DATABASE_URL = testDatabaseUrl;
 const [
   { app },
   { testPrisma, cleanTestDatabase },
-  { reportAssistantToolFailure },
+  { AssistantRequestTimeoutError, reportAssistantToolFailure, withAssistantDeadline },
   { searchSalonsForAssistant },
 ] = await Promise.all([
   import("../src/app.js"),
@@ -301,6 +301,16 @@ test("assistant tool failures return safe text and log only correlated error met
   assert.equal(log.event, "assistant.tool_failed");
   assert.equal(log.errorType, "Error");
   assert.equal(log.requestId, "assistant-test-id");
+});
+
+test("assistant deadline aborts its model request and surfaces a timeout error", async () => {
+  const signal = AbortSignal.timeout(5);
+  await assert.rejects(
+    withAssistantDeadline(signal, (requestSignal) => new Promise<never>((_resolve, reject) => {
+      requestSignal.addEventListener("abort", () => reject(requestSignal.reason), { once: true });
+    })),
+    AssistantRequestTimeoutError
+  );
 });
 
 test("assistant salon search applies case-insensitive filtering and bounds the result set", async () => {

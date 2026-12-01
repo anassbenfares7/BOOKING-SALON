@@ -1,13 +1,6 @@
 # Booking Salon
 
-A multi-tenant salon booking API. Each salon has an owner, staff members with their own working hours, and services clients can book.
-
-Built as a learning project to practice a production-style **Express + Prisma backend** with **role-based access control**.
-
-## Status
-
-> 🚧 **Development build**
-> The backend, responsive frontend, MCP tools, Gemini assistant, and local n8n workflow are available for development and testing. Production hosting is the remaining roadmap phase.
+A full-stack salon booking platform for clients, salon owners, and staff. It supports salon and service discovery, live appointment availability, reservation management, and optional AI-assisted booking.
 
 ## Tech Stack
 
@@ -526,10 +519,10 @@ Available tools:
 | `list_salons` | Discover public salons, services, and active stylists |
 | `check_availability` | Read live available UTC slots |
 | `get_staff_schedule` | Read public staff working hours |
-| `book_appointment` | Create a client reservation after explicit confirmation |
-| `cancel_appointment` | Cancel an eligible reservation belonging to the configured client |
+| `book_appointment` | Create a client reservation after direct user approval |
+| `cancel_appointment` | Cancel an eligible reservation after direct user approval |
 
-Booking requires `confirmed: true` and a stable idempotency key. Cancellation requires explicit confirmation. Both mutations use the configured client cookie and forward failures from the API.
+Booking and cancellation require an MCP client that supports form elicitation. The MCP server presents verified appointment details and asks the user directly; a model-supplied confirmation flag is not accepted. If the MCP client cannot collect user approval, the mutation fails closed. Booking also requires a stable idempotency key. Both mutations use the configured client cookie and forward failures from the API.
 MCP-to-API requests have a 10-second timeout; timeouts and API errors are returned as tool errors rather than successful results.
 
 ## Local n8n workflow
@@ -545,13 +538,13 @@ docker compose --env-file automation\.env -f automation\docker-compose.yml up -d
 Open `http://localhost:5678`, create the local n8n owner account, then import `automation/workflows/salon-booking-confirmation.json`. The imported workflow is inactive by default. Configure:
 
 1. The **Booking request** webhook's Header Auth credential with a private caller secret.
-2. The **Create reservation** HTTP Header Auth credential with header name `Cookie` and value `token=<current-client-token>`. This fixed identity is the client whose bookings the workflow can create; use a dedicated test client. Do not place the token in workflow fields or export it.
+2. The **Create reservation** HTTP Header Auth credential with header name `Cookie` and value `token=<current-client-token>`. This fixed identity is the client whose bookings the workflow can create; use a dedicated client account. Do not place the token in workflow fields or export it.
 3. If the API is not on port 5000, edit the API URLs in the two HTTP Request nodes. From n8n's container, `host.docker.internal` reaches the host on Docker Desktop.
-4. Activate the workflow after testing; use its production webhook URL only on this local setup.
+4. Verify the configuration before activation. This local setup does not make the workflow safe for public access.
 
 Send a `POST` with the webhook auth header and JSON fields `staffId`, `serviceId`, `date` (`YYYY-MM-DD`), `startTime` (`HH:mm` UTC), `confirmed`, and `idempotencyKey`. The workflow validates inputs and checks live availability. `confirmed: false` returns the exact slot for review without making a reservation. Only a separate, explicit resubmission with `confirmed: true` proceeds to the API. A stable key makes a retry safe; the booking API rechecks the slot atomically, so a race returns an API error rather than a false success.
 
-This workflow is intended for local demos. Do not expose the n8n editor or webhook publicly without production-grade authentication, authorization, TLS, per-user identity, rate limits, and audit logging.
+This workflow is intended for local use only. Do not expose the n8n editor or webhook publicly without production-grade authentication, authorization, TLS, per-user identity, rate limits, and audit logging.
 
 ## Project Structure
 

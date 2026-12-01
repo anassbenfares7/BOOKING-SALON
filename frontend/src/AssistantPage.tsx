@@ -126,7 +126,7 @@ export default function AssistantPage({ onBooked }: { onBooked: () => void }) {
             onChange={(event) => setDraft(event.target.value)}
             maxLength={2000}
             rows={3}
-            placeholder="For example: a haircut next Monday afternoon..."
+            placeholder="Describe the service and time you want..."
             required
           />
           <button className="button" type="submit" disabled={busy || !draft.trim()}>

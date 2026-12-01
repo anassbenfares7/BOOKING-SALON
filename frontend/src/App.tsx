@@ -408,7 +408,7 @@ function AuthPage({ mode, onAuthenticated }: { mode: "login" | "register"; onAut
           <button type="button" className={role === "OWNER" ? "active" : ""} onClick={() => setRole("OWNER")}>I own a salon</button>
         </div>}
         {mode === "register" && <label>Your name<input name="name" autoComplete="name" required placeholder="Your full name" /></label>}
-        <label>Email address<input name="email" type="email" autoComplete="email" required placeholder="you@example.com" /></label>
+        <label>Email address<input name="email" type="email" autoComplete="email" required placeholder="you@domain.com" /></label>
         <label>Password<input name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={8} placeholder="At least 8 characters" /></label>
         {mode === "register" && role === "OWNER" && <>
           <label>Salon name<input name="salonName" required placeholder="Your salon" /></label>

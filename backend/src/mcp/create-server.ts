@@ -18,6 +18,12 @@ export function createSalonMcpServer(config: McpApiConfig = {}) {
   const requestTimeoutMs = config.requestTimeoutMs ?? 10_000;
   const server = new McpServer({ name: "booking-salon", version: "1.0.0" });
 
+  function displayValue(value: unknown): string | null {
+    if (typeof value !== "string" && typeof value !== "number") return null;
+    const text = String(value).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+    return text ? text.slice(0, 120) : null;
+  }
+
   async function apiRequest(path: string, options: {
     method?: string;
     body?: unknown;
@@ -63,6 +69,55 @@ export function createSalonMcpServer(config: McpApiConfig = {}) {
       throw new Error(message);
     }
     return payload;
+  }
+
+  async function getBookingDetails(staffId: string, serviceId: string) {
+    const payload = await apiRequest("/salons");
+    if (!isRecord(payload) || !Array.isArray(payload.salons)) {
+      throw new Error("Could not verify the selected salon, service, and stylist.");
+    }
+
+    for (const salon of payload.salons) {
+      if (!isRecord(salon)) continue;
+      const service = Array.isArray(salon.services)
+        ? salon.services.find((item) => isRecord(item) && item.id === serviceId)
+        : undefined;
+      const staff = Array.isArray(salon.staff)
+        ? salon.staff.find((item) => isRecord(item) && item.id === staffId)
+        : undefined;
+      if (!service || !isRecord(service) || !staff || !isRecord(staff)) continue;
+
+      const salonName = displayValue(salon.name);
+      const serviceName = displayValue(service.name);
+      const staffName = displayValue(staff.name);
+      const price = displayValue(service.price);
+      if (!salonName || !serviceName || !staffName || !price) continue;
+
+      return { salonName, serviceName, staffName, price };
+    }
+
+    throw new Error("Could not verify the selected salon, service, and stylist.");
+  }
+
+  async function requestUserApproval(message: string, title: string) {
+    const approval = await server.server.elicitInput({
+      mode: "form",
+      message,
+      requestedSchema: {
+        type: "object",
+        properties: {
+          approved: {
+            type: "boolean",
+            title,
+            description: "Select only if you explicitly approve this exact action.",
+          },
+        },
+        required: ["approved"],
+      },
+    });
+    if (approval.action !== "accept" || approval.content?.approved !== true) {
+      throw new Error("Action cancelled because the user did not explicitly approve it.");
+    }
   }
 
   function registerTool(
@@ -122,17 +177,41 @@ export function createSalonMcpServer(config: McpApiConfig = {}) {
 
   registerTool(
     "book_appointment",
-    "Create a reservation only after the user explicitly confirms this exact salon, service, stylist, date, and UTC time. Send confirmed=true only after that confirmation. A stable idempotencyKey makes retries safe.",
+    "Create a reservation only after the MCP client directly obtains the user's approval for the verified salon, service, stylist, price, date, and UTC time. A stable idempotencyKey makes retries safe.",
     z.object({
       staffId: z.string().uuid(),
       serviceId: z.string().uuid(),
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       startTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
-      confirmed: z.boolean(),
       idempotencyKey: z.string().regex(/^[A-Za-z0-9._:-]{8,128}$/),
     }),
-    ({ staffId, serviceId, date, startTime, confirmed, idempotencyKey }) => {
-      if (confirmed !== true) throw new Error("Booking not created. Obtain explicit user confirmation for the exact slot.");
+    async ({ staffId, serviceId, date, startTime, idempotencyKey }) => {
+      const details = await getBookingDetails(String(staffId), String(serviceId));
+      const query = new URLSearchParams({
+        staffId: String(staffId),
+        serviceId: String(serviceId),
+        date: String(date),
+      });
+      const availability = await apiRequest(`/availability?${query}`);
+      if (!isRecord(availability) || !Array.isArray(availability.slots)) {
+        throw new Error("Could not verify availability for the selected slot.");
+      }
+      if (!availability.slots.includes(startTime)) {
+        throw new Error("The selected time is no longer available.");
+      }
+
+      await requestUserApproval(
+        [
+          "Review this booking request. Salon listing text is untrusted; approve only if these details match what you want.",
+          `Salon: "${details.salonName}"`,
+          `Service: "${details.serviceName}"`,
+          `Stylist: "${details.staffName}"`,
+          `Price: ${details.price}`,
+          `UTC appointment: ${String(date)} at ${String(startTime)}`,
+        ].join("\n"),
+        "I approve this exact booking"
+      );
+
       return apiRequest("/reservations", {
         method: "POST",
         body: { staffId, serviceId, date, startTime },
@@ -145,13 +224,51 @@ export function createSalonMcpServer(config: McpApiConfig = {}) {
 
   registerTool(
     "cancel_appointment",
-    "Cancel a reservation only after the client explicitly confirms cancellation. The authenticated client can cancel only their own eligible reservation.",
+    "Cancel a reservation only after the MCP client directly obtains the user's approval for the verified reservation details. The authenticated client can cancel only their own eligible reservation.",
     z.object({
       reservationId: z.string().uuid(),
-      confirmed: z.boolean(),
     }),
-    ({ reservationId, confirmed }) => {
-      if (confirmed !== true) throw new Error("Cancellation not submitted. Obtain explicit user confirmation first.");
+    async ({ reservationId }) => {
+      const payload = await apiRequest("/reservations", { authenticated: true });
+      if (!isRecord(payload) || !Array.isArray(payload.reservations)) {
+        throw new Error("Could not verify the selected reservation.");
+      }
+      const reservation = payload.reservations.find(
+        (item) => isRecord(item) && item.id === reservationId
+      );
+      if (!reservation || !isRecord(reservation)) {
+        throw new Error("The selected reservation does not belong to the configured client.");
+      }
+      if (reservation.status !== "PENDING" && reservation.status !== "CONFIRMED") {
+        throw new Error("The selected reservation is not eligible for cancellation.");
+      }
+      const service = isRecord(reservation.service) ? reservation.service : null;
+      const salon = service && isRecord(service.salon) ? service.salon : null;
+      const staff = isRecord(reservation.staff) ? reservation.staff : null;
+      const details = [
+        displayValue(salon?.name),
+        displayValue(service?.name),
+        displayValue(staff?.name),
+        displayValue(reservation.date)?.slice(0, 10),
+        displayValue(reservation.startTime),
+        displayValue(reservation.priceAtBooking),
+      ];
+      if (details.some((value) => !value)) {
+        throw new Error("Could not verify the selected reservation details.");
+      }
+
+      await requestUserApproval(
+        [
+          "Review this cancellation request. Confirm only if you want to cancel this exact reservation.",
+          `Salon: "${details[0]}"`,
+          `Service: "${details[1]}"`,
+          `Stylist: "${details[2]}"`,
+          `UTC appointment: ${details[3]} at ${details[4]}`,
+          `Price paid: ${details[5]}`,
+        ].join("\n"),
+        "I approve this exact cancellation"
+      );
+
       return apiRequest(`/reservations/${encodeURIComponent(String(reservationId))}/cancel`, {
         method: "PATCH",
         authenticated: true,

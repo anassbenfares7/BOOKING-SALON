@@ -499,6 +499,8 @@ npm run lint
 
 Vite runs at `http://localhost:5173` by default. The API's development CORS setting allows the local client origin. In production, `CLIENT_URL` must be the exact HTTPS frontend origin without a path; set `VITE_API_URL` to the HTTPS API URL.
 
+Authentication uses an `HttpOnly`, `SameSite=Lax` cookie. The production frontend and API must therefore be HTTPS and same-site (for example, `app.example.com` and `api.example.com`) for browser requests to carry the session cookie. Different provider domains can silently break login/session requests even when CORS is configured. Do not switch to `SameSite=None` just to work around this; that requires explicit CSRF protection and may still be affected by third-party-cookie restrictions. Verify login, authenticated API requests, and logout in a real browser on the chosen deployment origins before release.
+
 ## Gemini booking assistant
 
 The authenticated client page, **Ask Serein**, uses `POST /assistant/chat`. Configure `GEMINI_API_KEY` in the untracked `backend/.env`; `GEMINI_MODEL` is optional and defaults to `gemini-3.5-flash-lite`. Without a key, the API reports `503` and the rest of the app continues to work.

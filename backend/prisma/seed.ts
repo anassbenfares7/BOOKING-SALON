@@ -37,6 +37,9 @@ function getDatabaseTarget(connectionString: string): string {
   if (!["postgres:", "postgresql:"].includes(url.protocol)) {
     throw new Error("DATABASE_URL must be a PostgreSQL connection URL");
   }
+  if (url.hostname.includes("-pooler")) {
+    throw new Error("Use Neon's direct connection URL for migrations and seeding; pooled URLs are for the running app");
+  }
 
   const database = url.pathname.replace(/^\/+/, "");
   if (!url.hostname || !database) {
@@ -114,7 +117,7 @@ async function main(): Promise<void> {
       );
     }
 
-    const existingCounts = await prisma.$transaction([
+    const existingCounts = await Promise.all([
       prisma.salon.count(),
       prisma.user.count(),
       prisma.service.count(),
@@ -204,7 +207,7 @@ async function main(): Promise<void> {
             });
           }
         }
-      });
+      }, { maxWait: 15_000, timeout: 60_000 });
     } catch (error) {
       unlinkSync(credentialsPath);
       throw error;

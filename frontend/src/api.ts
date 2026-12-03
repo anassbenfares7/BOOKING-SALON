@@ -80,7 +80,7 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
 }
 
 export function formatPrice(price: string | number): string {
-  return new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 })
+  return new Intl.NumberFormat("fr-MA", { style: "currency", currency: "MAD", maximumFractionDigits: 0 })
     .format(Number(price));
 }
 

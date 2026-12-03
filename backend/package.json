@@ -9,6 +9,7 @@
     "start": "node dist/index.js",
     "build": "tsc -p tsconfig.json",
     "migrate:deploy": "prisma migrate deploy --schema prisma/schema.prisma",
+    "db:seed": "tsx prisma/seed.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --import tsx --import ./test-support/setup-test-env.ts --test --test-concurrency=1 tests/test-environment.test.ts tests/env.test.ts tests/validation.test.ts tests/booking-availability.test.ts tests/auth.integration.test.ts tests/management.integration.test.ts tests/reservation.integration.test.ts tests/mcp.test.ts",
     "test:db:setup": "tsx scripts/setup-test-db.ts",

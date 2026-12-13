@@ -1,3 +1,5 @@
+/// <reference path="../types/express.d.ts" />
+
 import { Router } from "express";
 import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../middleware/auth.middleware.js";

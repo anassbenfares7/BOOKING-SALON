@@ -1,3 +1,5 @@
+/// <reference path="../types/express.d.ts" />
+
 import jwt from "jsonwebtoken";
 import type { Request, Response, NextFunction } from "express";
 import { readEnvironment } from "../config/env.js";

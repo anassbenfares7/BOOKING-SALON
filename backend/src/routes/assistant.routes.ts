@@ -1,3 +1,5 @@
+/// <reference path="../types/express.d.ts" />
+
 import { GoogleGenAI, FunctionCallingConfigMode, Type, type Content, type Tool } from "@google/genai";
 import { Router, type Response } from "express";
 import { z } from "zod";

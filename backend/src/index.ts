@@ -1,3 +1,5 @@
+/// <reference path="./types/express.d.ts" />
+
 import { readEnvironment } from "./config/env.js";
 import { app } from "./app.js";
 import { prisma } from "./lib/prisma.js";
